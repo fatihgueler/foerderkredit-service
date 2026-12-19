@@ -343,3 +343,86 @@ mit kurzer Musterantwort. Ziel: jede Zeile im Code erklären können.
 Die API-Doku ist ein Vertrag mit den Nutzern der Schnittstelle (z. B. ein Frontend-Team). Wenn dort
 nur der Erfolgsfall steht, muss jeder selbst herausfinden, was bei Fehlern passiert. Mit dokumentierten
 Fehlern und einheitlichem Format (ProblemDetail) kann ein Client gezielt darauf reagieren.
+
+---
+
+## M7 – Fundament: Spring Boot 4, Container, CI-Scans, Modulgrenzen
+
+*Vergleich: Das ist wie ein „Framework-Major-Update“ in .NET (z. B. .NET 6 → 8) oder ein
+Wechsel von React 17 auf 18: Die Fachlogik bleibt, aber Pakete und Namen wandern.*
+
+### Was gebaut wurde
+- **Ist-Stand gemessen**: `./mvnw verify` vor jeder Änderung: 137 Unit-Tests und 7 Integrationstests, alle grün.
+- **`CLAUDE.md`**: die Arbeitsregeln im Repository (Stil, Branches, Tests nie abschwächen, usw.).
+- **Spring Boot 3.5.16 → 4.2.1** (springdoc 2.8 → 3.3, Testcontainers 1 → 2).
+- **`ModulgrenzenTest`** mit Spring Modulith.
+- **`Dockerfile`** (mehrstufig, Nicht-Root) und `.dockerignore`.
+- **CI**: CodeQL, gitleaks, Trivy (Abhängigkeiten und Image), Dependency Review, SBOM (CycloneDX).
+- **`.devcontainer/`** für GitHub Codespaces.
+
+### Warum Spring Boot 4?
+Spring Boot 3.5 bekommt seit dem 30.06.2026 keine kostenlosen Sicherheits-Updates mehr. Wer es
+weiter nutzt, bekommt neue Sicherheitslücken in Spring nicht mehr gepatcht. Für ein Banking-Projekt
+ist das nicht tragbar. Gewählt wurde die neueste stabile Version aus Maven Central (4.2.1),
+und springdoc 3.3.0, weil dessen Parent auf Boot 4.2 aufbaut.
+
+Was bei der Umstellung kaputtging (und warum):
+1. **Starter heißen anders**: `spring-boot-starter-web` → `spring-boot-starter-webmvc`;
+   Flyway hat einen eigenen Starter. Boot ist jetzt in kleinere Module zerlegt.
+2. **Jackson 3**: Das Paket heißt jetzt `tools.jackson` statt `com.fasterxml.jackson`, und
+   `getFieldName()` heißt `getPropertyName()`. Betroffen: `GlobalExceptionHandler`.
+3. **`PropertyReferenceException`** zog in ein anderes Paket (`org.springframework.data.core`).
+4. **Test-Annotationen** (`@WebMvcTest`, `@DataJpaTest`, …) liegen in neuen Paketen und
+   brauchen eigene Test-Starter. Es wurden nur Imports geändert, keine Testinhalte.
+5. **Testcontainers 2**: Die Artefakte heißen `testcontainers-junit-jupiter` und `testcontainers-postgresql`.
+
+Ein Stolperstein: Nach dem Hochziehen zeigte `mvn verify` seltsame `NoSuchMethod`-Fehler. Ursache
+waren noch alte, mit Spring 6 kompilierte Klassen in `target/`. Erst `mvn clean verify` zeigte die
+echten Fehler. (Vergleich: wie ein altes `bin/obj`-Verzeichnis in .NET, das man löschen muss.)
+
+### Modulgrenzen mit Spring Modulith
+Jedes Unterpaket von `de.gueler.foerderkredit` ist ein Modul. `ApplicationModules.of(...).verify()`
+prüft per Test, dass es keine Zyklen gibt und niemand an der öffentlichen Schnittstelle eines
+anderen Moduls vorbei greift. Das Ergebnis war grün, das bestätigt das Architekturbild in der
+README. (Vergleich: ArchUnit-Regeln in .NET, oder ESLint-Regeln gegen verbotene Imports in TypeScript.)
+
+### Container
+- **Mehrstufig**: Stufe 1 baut mit Maven, Stufe 2 enthält nur JRE und JAR. Im fertigen Image sind
+  kein Quellcode und kein Maven. Das macht es kleiner und bietet weniger Angriffsfläche.
+- **Nicht-Root**: Der Prozess läuft als Benutzer 10001. Bricht jemand in die Anwendung ein,
+  hat er keine Root-Rechte im Container.
+- **Schichten**: Bibliotheken ändern sich selten, der eigene Code oft. Getrennte Schichten
+  sparen Zeit beim erneuten Bauen.
+
+### CI-Scans (was prüft was?)
+| Scan | Findet |
+|------|--------|
+| CodeQL | unsichere Muster im eigenen Code (z. B. SQL-Injection) |
+| gitleaks | versehentlich eingecheckte Passwörter oder Schlüssel, auch in alter Historie |
+| Trivy (`pom.xml`) | bekannte Sicherheitslücken in Bibliotheken |
+| Trivy (Image) | Lücken im Betriebssystem und in Bibliotheken des Images |
+| Dependency Review | neue verwundbare Abhängigkeiten in einem Pull Request |
+| SBOM (CycloneDX) | Stückliste: welche Bibliotheken in welcher Version stecken (102 Komponenten) |
+
+### Ehrliche Einschränkungen
+- Das Image konnte lokal nicht gebaut werden (Docker Hub Rate Limit). Es wird in der CI gebaut.
+- Die Versionen der GitHub-Actions konnten nicht online geprüft werden. Läuft ein Workflow
+  beim ersten Mal nicht, ist das zuerst dort zu prüfen.
+
+### Interviewfragen
+1. **„Warum haben Sie Spring Boot aktualisiert?“**
+   Boot 3.5 ist seit 30.06.2026 ohne Open-Source-Support, neue Sicherheitslücken würden nicht mehr
+   gepatcht. Ein Banking-Backend sollte nur unterstützte Versionen einsetzen.
+2. **„Was ging beim Update kaputt?“**
+   Starter-Namen, Jackson 3 (neues Paket), ein verschobener Spring-Data-Typ, Test-Annotationen und
+   die Testcontainers-Artefakte. Keine Fachlogik, keine Testinhalte.
+3. **„Wozu ein Modulith-Test?“**
+   Er hält die Paketstruktur ehrlich: Zyklen oder Zugriffe an der Schnittstelle vorbei lassen den
+   Build fehlschlagen. So bleibt der Monolith modular, ohne ihn in Microservices zu zerlegen.
+4. **„Warum läuft der Container nicht als root?“**
+   Least Privilege: Ein Angreifer, der die Anwendung übernimmt, soll im Container möglichst wenig
+   dürfen. Die CI prüft das zusätzlich mit `docker inspect`.
+5. **„Was ist eine SBOM und wofür braucht man sie?“**
+   Eine maschinenlesbare Liste aller Bibliotheken samt Versionen. Wird eine neue Sicherheitslücke
+   bekannt, lässt sich damit sofort prüfen, ob und wo man betroffen ist.
+
