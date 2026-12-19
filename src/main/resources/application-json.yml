@@ -1,0 +1,6 @@
+# Profil "json": Logs als JSON-Zeilen (Elastic Common Schema), eine Zeile je Ereignis, inklusive MDC
+# (also der Korrelations-ID). Einschalten: SPRING_PROFILES_ACTIVE=json
+logging:
+  structured:
+    format:
+      console: ecs
