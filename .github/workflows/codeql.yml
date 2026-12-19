@@ -1,0 +1,45 @@
+# Statische Codeanalyse (SAST) mit GitHub CodeQL für Java.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Wöchentlich, damit auch neue Regeln auf alten Code angewendet werden.
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v5
+
+      - name: JDK 21 einrichten
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: CodeQL initialisieren
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      # Tests sind für die Analyse nicht nötig; es genügt, dass der Code kompiliert.
+      - name: Kompilieren
+        run: ./mvnw -B -DskipTests -Dcyclonedx.skip=true package
+
+      - name: CodeQL auswerten
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:java-kotlin

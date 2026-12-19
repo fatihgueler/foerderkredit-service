@@ -132,6 +132,14 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
+            <!-- SBOM (Stückliste aller Bibliotheken) im Format CycloneDX. Ausgabe und
+                 Einstellungen kommen aus dem Spring-Boot-Parent: Die Datei liegt nach
+                 "package" unter target/classes/META-INF/sbom/application.cdx.json und steckt
+                 auch im JAR. Die CI lädt sie als Artefakt hoch. -->
+            <plugin>
+                <groupId>org.cyclonedx</groupId>
+                <artifactId>cyclonedx-maven-plugin</artifactId>
+            </plugin>
             <!-- Führt Integrationstests (Klassen mit Endung *IT) in der Phase "verify" aus.
                  Unit-Tests (*Test) laufen vorher über das Surefire-Plugin in der Phase "test". -->
             <plugin>

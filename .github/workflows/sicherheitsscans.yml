@@ -1,0 +1,80 @@
+# Sicherheitsscans: Secrets, Abhängigkeiten und Container-Image.
+# Ein Fund mit hohem Schweregrad lässt den Lauf fehlschlagen.
+name: Sicherheitsscans
+
+on:
+  push:
+  pull_request:
+  schedule:
+    # Wöchentlich, weil täglich neue Schwachstellen bekannt werden.
+    - cron: '41 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret-Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code auschecken (volle Historie, damit auch alte Commits geprüft werden)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  abhaengigkeiten:
+    name: Abhängigkeits-Scan (Trivy, pom.xml)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v5
+      - name: Trivy Dateisystem-Scan
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  abhaengigkeiten-review:
+    name: Neue Abhängigkeiten im Pull Request
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v5
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  container:
+    name: Container-Scan (Trivy, Image)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v5
+      - name: Image bauen
+        run: docker build -t foerderkredit-service:ci .
+      - name: Trivy Image-Scan
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: foerderkredit-service:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Prüfen, dass der Container nicht als root läuft
+        run: |
+          benutzer=$(docker inspect --format '{{.Config.User}}' foerderkredit-service:ci)
+          echo "Container-Benutzer: '${benutzer}'"
+          if [ -z "${benutzer}" ] || [ "${benutzer%%:*}" = "0" ] || [ "${benutzer%%:*}" = "root" ]; then
+            echo "Der Container läuft als root." >&2
+            exit 1
+          fi
