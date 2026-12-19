@@ -712,3 +712,25 @@ Zähler: ein `Counter` mit Tag (`ergebnis=ausgezahlt`) ist eine Zahl, die nur ho
 3. **Was ist Log Injection und wie schützt man sich?** Eingaben mit Zeilenumbrüchen erzeugen falsche Logzeilen. Eingaben prüfen/ersetzen oder strukturiert (JSON) loggen.
 4. **Warum p95 statt Durchschnitt?** Wenige sehr langsame Anfragen verschwinden im Mittelwert, treffen aber echte Benutzer.
 5. **Warum liegt Actuator auf einem eigenen Port?** Metriken können Interna verraten; der Port wird nicht veröffentlicht, sodass er nur dem Betrieb zugänglich ist.
+
+## Deployment auf Railway (Demo)
+
+### Was passiert beim Deployen
+Railway holt den Code aus GitHub, baut ihn mit dem **Dockerfile** (wie `docker build` bei dir lokal) und startet den Container.
+Jeder der vier Dienste hat eigene **Umgebungsvariablen**. Vergleich: wie `appsettings.Production.json`/Secrets in .NET oder `.env` in Node, nur
+dass sie nicht im Code stehen. Dienste erreichen sich über ein **privates Netz** (`*.railway.internal`); nur `api`, `keycloak` und `frontend` haben eine öffentliche Adresse.
+
+### Stolpersteine
+- **`secret(43, "A-Za-z0-9")` ist kein Bereich:** Railway nimmt die Zeichen wörtlich, also auch das `-`. Mein IBAN-Schlüssel war dadurch kein gültiges Base64
+  und die API startete nicht. Die Logs sagten es klar (`ist kein gültiges Base64`). Fix: alle Zeichen ausschreiben. Ein 502 heißt hier: Container läuft nicht oder hört nicht am Port.
+- **„SUCCESS“ heißt nur „Container gestartet“:** Erst ein echter Aufruf (und der Playwright-Test) zeigt, ob alles zusammenarbeitet.
+- **Vite backt Adressen beim Bauen ein:** `VITE_API_URL` muss vor dem Build feststehen; darum zuerst die Domains erzeugen, dann bauen.
+- **Issuer muss exakt stimmen:** Das Token enthält die öffentliche Keycloak-Adresse (`KC_HOSTNAME`), das Backend prüft genau diese. Die Schlüssel (JWKS) holt es dagegen über das private Netz.
+- **Bekannte Passwörter gehören nicht ins Netz:** Das Realm-File lokal hat `demo-passwort`. Im Netz ersetzt das Dockerfile es durch eine Variable.
+
+### 5 Interviewfragen
+1. **Warum gehören Secrets nicht ins Repository?** Wer Zugriff auf das Repo hat (oder die Historie), hätte sie für immer. Sie kommen aus der Umgebung des Betreibers.
+2. **Was ist der Unterschied zwischen privatem und öffentlichem Netz bei Diensten?** Die Datenbank und die Schlüsselabfrage laufen intern; nur was Nutzer brauchen, ist öffentlich.
+3. **Warum muss das Backend CORS für die Frontend-Adresse erlauben?** Browser blockieren sonst Aufrufe von einer anderen Herkunft.
+4. **Was bedeutet „Dev-Modus“ bei Keycloak und warum nicht für Produktion?** Eingebaute Datenbank, weniger Härtung, Daten weg beim Neustart.
+5. **Wie prüfst du, ob ein Deployment wirklich funktioniert?** Nicht nur Status „grün“: Logs lesen und einen echten Ablauf durchspielen (hier Playwright gegen die Live-Adressen).

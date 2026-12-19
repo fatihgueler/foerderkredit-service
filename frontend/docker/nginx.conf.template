@@ -1,0 +1,22 @@
+# Liefert die gebauten Dateien aus. Unbekannte Pfade (z. B. /antraege/123) gehen an index.html,
+# weil der Router im Browser läuft. Die Content-Security-Policy erlaubt Aufrufe nur an API und Keycloak.
+server {
+    listen ${PORT};
+    root /usr/share/nginx/html;
+    index index.html;
+
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${VITE_API_URL} ${VITE_KEYCLOAK_URL}; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${VITE_KEYCLOAK_URL}" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location / {
+        try_files $uri /index.html;
+    }
+    # Gebaute Dateien tragen einen Hash im Namen und dürfen lange zwischengespeichert werden.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+}
