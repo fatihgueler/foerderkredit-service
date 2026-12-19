@@ -3,7 +3,12 @@ package de.gueler.foerderkredit.antrag;
 import org.springframework.transaction.annotation.Propagation;
 import de.gueler.foerderkredit.sicherheit.Benutzer;
 import de.gueler.foerderkredit.sicherheit.KeineBerechtigungException;
+import de.gueler.foerderkredit.programm.Foerderprogramm;
+import de.gueler.foerderkredit.programm.FoerderprogrammService;
+import de.gueler.foerderkredit.programm.ProgrammGrenzeVerletztException;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -14,11 +19,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class AntragService {
 
     private final AntragRepository antragRepository;
+    private final FoerderprogrammService foerderprogrammService;
+    private final ApplicationEventPublisher ereignisse;
 
     // Konstruktor-Injection: Spring übergibt das Repository. Kein @Autowired nötig,
     // wenn es nur einen Konstruktor gibt. Das Feld kann dadurch final sein.
-    public AntragService(AntragRepository antragRepository) {
+    public AntragService(AntragRepository antragRepository, FoerderprogrammService foerderprogrammService,
+                         ApplicationEventPublisher ereignisse) {
         this.antragRepository = antragRepository;
+        this.foerderprogrammService = foerderprogrammService;
+        this.ereignisse = ereignisse;
     }
 
     @Transactional
@@ -26,6 +36,12 @@ public class AntragService {
         // Die Hausbank kommt aus dem Token, nie aus dem Request.
         if (benutzer.hausbankId() == null) {
             throw new KeineBerechtigungException("Anträge können nur für eine Hausbank angelegt werden.");
+        }
+        // Der Zinssatz kommt aus dem Programm (nie aus dem Request) und wird in den Antrag kopiert.
+        Foerderprogramm programm = foerderprogrammService.finde(request.foerderprogramm());
+        List<String> verstoesse = programm.verstoesseGegenGrenzen(request.kreditbetrag(), request.laufzeitJahre());
+        if (!verstoesse.isEmpty()) {
+            throw new ProgrammGrenzeVerletztException(verstoesse);
         }
         Antrag antrag = new Antrag(
                 benutzer.hausbankId(),
@@ -38,7 +54,8 @@ public class AntragService {
                 request.kreditbetrag(),
                 request.laufzeitJahre(),
                 request.tilgungsfreieJahre(),
-                request.sollzinsProzent(),
+                programm.getCode(),
+                programm.getZinssatzProzent(),
                 request.verwendungszweck());
         Antrag gespeichert = antragRepository.save(antrag);
         return AntragResponse.von(gespeichert);

@@ -66,6 +66,11 @@ public class Antrag {
     @Column(name = "tilgungsfreie_jahre", nullable = false)
     private int tilgungsfreieJahre;
 
+    /** Programm, nach dem der Zins bestimmt wurde. NULL nur bei Anträgen aus der Zeit vor den Programmen. */
+    @Column(name = "foerderprogramm_code", updatable = false, length = 40)
+    private String foerderprogrammCode;
+
+    /** Aus dem Programm kopiert und danach eingefroren (siehe Migration V6). */
     @Column(name = "sollzins_prozent", nullable = false, precision = 5, scale = 3)
     private BigDecimal sollzinsProzent;
 
@@ -107,6 +112,7 @@ public class Antrag {
                   BigDecimal kreditbetrag,
                   int laufzeitJahre,
                   int tilgungsfreieJahre,
+                  String foerderprogrammCode,
                   BigDecimal sollzinsProzent,
                   String verwendungszweck) {
         this.hausbankId = hausbankId;
@@ -122,6 +128,7 @@ public class Antrag {
         this.kreditbetrag = kreditbetrag.setScale(2);
         this.laufzeitJahre = laufzeitJahre;
         this.tilgungsfreieJahre = tilgungsfreieJahre;
+        this.foerderprogrammCode = foerderprogrammCode;
         this.sollzinsProzent = sollzinsProzent.setScale(3);
         this.verwendungszweck = verwendungszweck;
         this.status = AntragStatus.EINGEREICHT;
@@ -185,6 +192,10 @@ public class Antrag {
 
     public int getTilgungsfreieJahre() {
         return tilgungsfreieJahre;
+    }
+
+    public String getFoerderprogrammCode() {
+        return foerderprogrammCode;
     }
 
     public BigDecimal getSollzinsProzent() {

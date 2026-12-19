@@ -20,7 +20,8 @@ public final class AntragTestdaten {
     private BigDecimal kreditbetrag = new BigDecimal("100000.00");
     private int laufzeitJahre = 10;
     private int tilgungsfreieJahre = 1;
-    private BigDecimal sollzinsProzent = new BigDecimal("4.000");
+    private String foerderprogramm = "ENERGIE_SANIERUNG";
+    private BigDecimal sollzinsProzent = new BigDecimal("2.100");
     private String verwendungszweck = "Kauf einer CNC-Fräsmaschine";
 
     private AntragTestdaten() {
@@ -70,6 +71,11 @@ public final class AntragTestdaten {
         return this;
     }
 
+    public AntragTestdaten mitFoerderprogramm(String code) {
+        this.foerderprogramm = code;
+        return this;
+    }
+
     public AntragTestdaten mitSollzinsProzent(String sollzinsProzent) {
         this.sollzinsProzent = new BigDecimal(sollzinsProzent);
         return this;
@@ -77,14 +83,14 @@ public final class AntragTestdaten {
 
     public Antrag baue() {
         return new Antrag(hausbankId, antragstellerName, rechtsform, branche, bundesland, mitarbeiterAnzahl,
-                jahresumsatz, kreditbetrag, laufzeitJahre, tilgungsfreieJahre, sollzinsProzent,
-                verwendungszweck);
+                jahresumsatz, kreditbetrag, laufzeitJahre, tilgungsfreieJahre,
+                foerderprogramm, sollzinsProzent, verwendungszweck);
     }
 
     /** Derselbe Antrag als Request-DTO, z. B. für Service-Tests. */
     public AntragAnlegenRequest baueRequest() {
         return new AntragAnlegenRequest(antragstellerName, rechtsform, branche, bundesland,
                 mitarbeiterAnzahl, jahresumsatz, kreditbetrag, laufzeitJahre, tilgungsfreieJahre,
-                sollzinsProzent, verwendungszweck);
+                foerderprogramm, verwendungszweck);
     }
 }

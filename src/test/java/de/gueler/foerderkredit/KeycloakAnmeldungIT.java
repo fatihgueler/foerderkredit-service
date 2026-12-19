@@ -84,7 +84,7 @@ class KeycloakAnmeldungIT {
               "kreditbetrag": 100000.00,
               "laufzeitJahre": 10,
               "tilgungsfreieJahre": 1,
-              "sollzinsProzent": 4.0,
+              "foerderprogramm": "ENERGIE_SANIERUNG",
               "verwendungszweck": "Kauf einer CNC-Fräsmaschine"
             }
             """;

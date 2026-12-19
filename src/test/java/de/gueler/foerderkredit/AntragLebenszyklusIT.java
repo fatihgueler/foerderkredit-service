@@ -60,7 +60,7 @@ class AntragLebenszyklusIT {
               "kreditbetrag": 100000.00,
               "laufzeitJahre": 10,
               "tilgungsfreieJahre": 1,
-              "sollzinsProzent": 4.0,
+              "foerderprogramm": "ENERGIE_SANIERUNG",
               "verwendungszweck": "Kauf einer CNC-Fräsmaschine"
             }
             """;
@@ -72,6 +72,9 @@ class AntragLebenszyklusIT {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Test
     void antragAnlegenPruefenUndBewilligenErzeugtDreiHistorieneintraege() throws Exception {
@@ -166,12 +169,86 @@ class AntragLebenszyklusIT {
     void liefertTilgungsplanFuerGespeichertenAntrag() throws Exception {
         String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
 
+        // Zins 2,1 % kommt aus dem Programm ENERGIE_SANIERUNG. Die Werte stammen aus einer unabhängigen
+        // Nachrechnung (Python, Decimal, monatlich gerundet; dieselbe Rechnung ergibt für 4,0 % die
+        // früher geprüften 1104,10 und 23242,34).
         mockMvc.perform(get("/api/antraege/{id}/tilgungsplan", id).with(authentication(BERATER_NORD)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.raten.length()").value(120))
-                .andExpect(jsonPath("$.raten[12].rate").value(1104.10))
+                .andExpect(jsonPath("$.raten[12].rate").value(1016.99))
                 .andExpect(jsonPath("$.raten[119].restschuld").value(0.00))
-                .andExpect(jsonPath("$.gesamtZinsen").value(23242.34));
+                .andExpect(jsonPath("$.gesamtZinsen").value(11934.76));
+    }
+
+    // ---- Förderprogramme (neu in M9) ----
+
+    @Test
+    void listetDieDreiFiktivenFoerderprogramme() throws Exception {
+        mockMvc.perform(get("/api/foerderprogramme").with(authentication(TestBenutzer.revisor())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[?(@.code == 'DIGITALISIERUNG')].zinssatzProzent").value(2.8))
+                .andExpect(jsonPath("$[?(@.code == 'EXISTENZGRUENDUNG')].hoechstbetrag").value(150000.0));
+    }
+
+    @Test
+    void zinssatzKommtAusDemProgrammAuchWennDerRequestEinenAnderenMitschickt() throws Exception {
+        String json = ANTRAG_NIEDERSACHSEN.replace("\"verwendungszweck\"",
+                "\"sollzinsProzent\": 0.001, \"verwendungszweck\"");
+
+        mockMvc.perform(post("/api/antraege").with(authentication(BERATER_NORD))
+                        .contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sollzinsProzent").value(2.1))
+                .andExpect(jsonPath("$.foerderprogramm").value("ENERGIE_SANIERUNG"));
+    }
+
+    @Test
+    void zinssatzEinesBestehendenAntragsAendertSichNichtWennDasProgrammTeurerWird() throws Exception {
+        String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
+
+        // Fremdeingriff in die Datenbank (z. B. eine spätere Migration): Das Programm wird teurer.
+        jdbcTemplate.update("UPDATE foerderprogramm SET zinssatz_prozent = 9.900 WHERE code = 'ENERGIE_SANIERUNG'");
+        try {
+            mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(BERATER_NORD)))
+                    .andExpect(jsonPath("$.sollzinsProzent").value(2.1));
+            // Ein NEUER Antrag bekommt dagegen den neuen Zins.
+            String json = ANTRAG_NIEDERSACHSEN;
+            mockMvc.perform(post("/api/antraege").with(authentication(BERATER_NORD))
+                            .contentType(MediaType.APPLICATION_JSON).content(json))
+                    .andExpect(jsonPath("$.sollzinsProzent").value(9.9));
+        } finally {
+            jdbcTemplate.update("UPDATE foerderprogramm SET zinssatz_prozent = 2.100 WHERE code = 'ENERGIE_SANIERUNG'");
+        }
+    }
+
+    @Test
+    void unbekanntesProgrammLiefert400() throws Exception {
+        mockMvc.perform(post("/api/antraege").with(authentication(BERATER_NORD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ANTRAG_NIEDERSACHSEN.replace("ENERGIE_SANIERUNG", "GIBT_ES_NICHT")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Unbekanntes Förderprogramm"));
+    }
+
+    @Test
+    void fehlendesProgrammLiefert400() throws Exception {
+        mockMvc.perform(post("/api/antraege").with(authentication(BERATER_NORD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ANTRAG_NIEDERSACHSEN.replace("\"foerderprogramm\": \"ENERGIE_SANIERUNG\",", "")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void betragUeberDemHoechstbetragDesProgrammsLiefert422() throws Exception {
+        // DIGITALISIERUNG: höchstens 250.000 EUR, Laufzeit 2 bis 8 Jahre.
+        String json = ANTRAG_NIEDERSACHSEN.replace("ENERGIE_SANIERUNG", "DIGITALISIERUNG")
+                .replace("100000.00", "250000.01").replace("\"laufzeitJahre\": 10", "\"laufzeitJahre\": 9");
+
+        mockMvc.perform(post("/api/antraege").with(authentication(BERATER_NORD))
+                        .contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.verstoesse.length()").value(2));
     }
 
     // ---- Mandantentrennung ----

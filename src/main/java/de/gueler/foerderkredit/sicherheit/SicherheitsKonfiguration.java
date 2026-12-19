@@ -116,6 +116,8 @@ public class SicherheitsKonfiguration {
                                     "/api/antraege", "/api/antraege/{id}",
                                     "/api/antraege/{id}/tilgungsplan", "/api/antraege/{id}/historie")
                             .hasAnyRole(alleRollen());
+                    regeln.requestMatchers(HttpMethod.GET, "/api/foerderprogramme")
+                            .hasAnyRole(alleRollen());
                     // Die Prüfung ist ein POST, ändert aber nichts: Sie berechnet nur. Daher gilt sie als lesend.
                     regeln.requestMatchers(HttpMethod.POST, "/api/antraege/{id}/pruefung")
                             .hasAnyRole(alleRollen());

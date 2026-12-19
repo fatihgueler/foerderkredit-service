@@ -58,7 +58,7 @@ class ZugriffsrechteIT {
             {"antragstellerName": "Muster Tischlerei GmbH", "rechtsform": "GMBH", "branche": "HANDWERK",
              "bundesland": "NIEDERSACHSEN", "mitarbeiterAnzahl": 25, "jahresumsatz": 3500000.00,
              "kreditbetrag": 100000.00, "laufzeitJahre": 10, "tilgungsfreieJahre": 1,
-             "sollzinsProzent": 4.0, "verwendungszweck": "Kauf einer CNC-Fräsmaschine"}
+             "foerderprogramm": "ENERGIE_SANIERUNG", "verwendungszweck": "Kauf einer CNC-Fräsmaschine"}
             """;
 
     /** Name der Rolle im Test -> Anmeldung. */
@@ -176,8 +176,21 @@ class ZugriffsrechteIT {
         mockMvc.perform(post("/api/antraege/{id}/pruefung", id).with(authentication(anmeldung))).andExpect(status().isOk());
     }
 
+    @ParameterizedTest(name = "{0} darf die Förderprogramme lesen, aber nicht ändern")
+    @ValueSource(strings = {"BERATER", "SACHBEARBEITER", "FREIGEBER", "REVISOR"})
+    void foerderprogrammeSindLesbarAberNichtAenderbar(String rolle) throws Exception {
+        BenutzerAuthentication anmeldung = ROLLEN.get(rolle).get();
+
+        mockMvc.perform(get("/api/foerderprogramme").with(authentication(anmeldung))).andExpect(status().isOk());
+        mockMvc.perform(post("/api/foerderprogramme").with(authentication(anmeldung))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/foerderprogramme").with(authentication(anmeldung)))
+                .andExpect(status().isForbidden());
+    }
+
     @ParameterizedTest(name = "GET {0} ohne Anmeldung: 401")
-    @ValueSource(strings = {"/api/antraege", "/api/antraege/00000000-0000-0000-0000-000000000001",
+    @ValueSource(strings = {"/api/antraege", "/api/foerderprogramme", "/api/antraege/00000000-0000-0000-0000-000000000001",
             "/api/antraege/00000000-0000-0000-0000-000000000001/historie",
             "/api/antraege/00000000-0000-0000-0000-000000000001/tilgungsplan"})
     void lesenOhneAnmeldungLiefert401(String pfad) throws Exception {

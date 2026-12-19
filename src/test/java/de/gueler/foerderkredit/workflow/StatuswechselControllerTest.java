@@ -136,6 +136,6 @@ class StatuswechselControllerTest {
         Instant jetzt = Instant.parse("2026-11-01T10:00:00Z");
         return new AntragResponse(id, "hausbank-nord", "Muster Tischlerei GmbH", Rechtsform.GMBH, Branche.HANDWERK,
                 Bundesland.NIEDERSACHSEN, 25, new BigDecimal("3500000.00"), new BigDecimal("100000.00"),
-                10, 1, new BigDecimal("4.000"), "Kauf einer CNC-Fräsmaschine", status, jetzt, jetzt, 5L);
+                10, 1, "ENERGIE_SANIERUNG", new BigDecimal("2.100"), "Kauf einer CNC-Fräsmaschine", status, jetzt, jetzt, 5L);
     }
 }

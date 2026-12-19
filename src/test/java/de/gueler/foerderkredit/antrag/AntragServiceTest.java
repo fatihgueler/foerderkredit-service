@@ -10,6 +10,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import de.gueler.foerderkredit.programm.Foerderprogramm;
+import de.gueler.foerderkredit.programm.FoerderprogrammService;
+import de.gueler.foerderkredit.programm.ProgrammGrenzeVerletztException;
+import de.gueler.foerderkredit.programm.UnbekanntesFoerderprogrammException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -31,14 +36,23 @@ class AntragServiceTest {
     @Mock
     private AntragRepository antragRepository;
 
+    @Mock
+    private FoerderprogrammService foerderprogrammService;
+    @Mock
+    private ApplicationEventPublisher ereignisse;
+
     @InjectMocks
     private AntragService antragService;
+
+    private static final Foerderprogramm ENERGIE = new Foerderprogramm("ENERGIE_SANIERUNG",
+            "Energetische Sanierung (fiktiv)", new BigDecimal("2.100"), new BigDecimal("500000.00"), 5, 20);
 
     private final Benutzer berater = TestBenutzer.benutzer(TestBenutzer.berater("hausbank-nord"));
     private final Benutzer sachbearbeiter = TestBenutzer.benutzer(TestBenutzer.sachbearbeiter());
 
     @Test
     void legtNeuenAntragImStatusEingereichtAn() {
+        when(foerderprogrammService.finde("ENERGIE_SANIERUNG")).thenReturn(ENERGIE);
         // Das Repository gibt einfach das übergebene Objekt zurück.
         when(antragRepository.save(any(Antrag.class))).thenAnswer(aufruf -> aufruf.getArgument(0));
 
@@ -88,11 +102,67 @@ class AntragServiceTest {
 
     @Test
     void uebernimmtDieHausbankAusDemTokenUndNichtAusDemRequest() {
+        when(foerderprogrammService.finde("ENERGIE_SANIERUNG")).thenReturn(ENERGIE);
         when(antragRepository.save(any(Antrag.class))).thenAnswer(aufruf -> aufruf.getArgument(0));
 
         AntragResponse antwort = antragService.anlegen(AntragTestdaten.gueltig().baueRequest(), berater);
 
         assertThat(antwort.hausbankId()).isEqualTo("hausbank-nord");
+    }
+
+    // ---- Förderprogramme (neu in M9) ----
+
+    @Test
+    void uebernimmtDenZinssatzAusDemProgrammUndFriertIhnEin() {
+        when(foerderprogrammService.finde("ENERGIE_SANIERUNG")).thenReturn(ENERGIE);
+        when(antragRepository.save(any(Antrag.class))).thenAnswer(aufruf -> aufruf.getArgument(0));
+
+        AntragResponse antwort = antragService.anlegen(AntragTestdaten.gueltig().baueRequest(), berater);
+
+        assertThat(antwort.sollzinsProzent()).isEqualByComparingTo("2.100");
+        assertThat(antwort.foerderprogramm()).isEqualTo("ENERGIE_SANIERUNG");
+    }
+
+    @Test
+    void lehntUnbekanntesProgrammAbOhneZuSpeichern() {
+        when(foerderprogrammService.finde("GIBT_ES_NICHT")).thenThrow(new UnbekanntesFoerderprogrammException("GIBT_ES_NICHT"));
+
+        assertThatThrownBy(() -> antragService.anlegen(
+                AntragTestdaten.gueltig().mitFoerderprogramm("GIBT_ES_NICHT").baueRequest(), berater))
+                .isInstanceOf(UnbekanntesFoerderprogrammException.class);
+        verify(antragRepository, never()).save(any());
+    }
+
+    @Test
+    void lehntBetragUeberDemHoechstbetragDesProgrammsAb() {
+        when(foerderprogrammService.finde("ENERGIE_SANIERUNG")).thenReturn(ENERGIE);
+
+        assertThatThrownBy(() -> antragService.anlegen(
+                AntragTestdaten.gueltig().mitKreditbetrag("500000.01").baueRequest(), berater))
+                .isInstanceOfSatisfying(ProgrammGrenzeVerletztException.class,
+                        ex -> assertThat(ex.getVerstoesse()).singleElement().asString().contains("Höchstbetrag"));
+        verify(antragRepository, never()).save(any());
+    }
+
+    @Test
+    void akzeptiertGenauDenHoechstbetragUndDieLaufzeitgrenzen() {
+        when(foerderprogrammService.finde("ENERGIE_SANIERUNG")).thenReturn(ENERGIE);
+        when(antragRepository.save(any(Antrag.class))).thenAnswer(aufruf -> aufruf.getArgument(0));
+
+        assertThat(antragService.anlegen(AntragTestdaten.gueltig().mitKreditbetrag("500000.00")
+                .mitLaufzeitJahre(5).baueRequest(), berater).kreditbetrag()).isEqualByComparingTo("500000.00");
+        assertThat(antragService.anlegen(AntragTestdaten.gueltig().mitLaufzeitJahre(20)
+                .baueRequest(), berater).laufzeitJahre()).isEqualTo(20);
+    }
+
+    @Test
+    void lehntLaufzeitAusserhalbDesProgrammsAbUndMeldetAlleVerstoesse() {
+        when(foerderprogrammService.finde("ENERGIE_SANIERUNG")).thenReturn(ENERGIE);
+
+        assertThatThrownBy(() -> antragService.anlegen(AntragTestdaten.gueltig().mitKreditbetrag("600000.00")
+                .mitLaufzeitJahre(4).baueRequest(), berater))
+                .isInstanceOfSatisfying(ProgrammGrenzeVerletztException.class,
+                        ex -> assertThat(ex.getVerstoesse()).hasSize(2));
     }
 
     @Test
