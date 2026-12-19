@@ -104,7 +104,7 @@ public class SicherheitsKonfiguration {
     SecurityFilterChain betriebsKette(HttpSecurity http) throws Exception {
         http
                 .securityMatcher(org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest.toAnyEndpoint())
-                .csrf(AbstractHttpConfigurer::disable)
+                // CSRF bleibt hier eingeschaltet (Standard): Es gibt nur lesende Endpunkte, GET ist davon nicht betroffen.
                 .sessionManagement(sitzung -> sitzung.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(regeln -> regeln.anyRequest().permitAll());
         return http.build();
