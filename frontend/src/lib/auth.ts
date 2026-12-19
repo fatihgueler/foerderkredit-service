@@ -4,6 +4,7 @@ import { leseToken, type Anmeldung } from "./token";
 
 const SCHLUESSEL_VERIFIER = "pkce_verifier";
 const SCHLUESSEL_STATE = "pkce_state";
+const SCHLUESSEL_ZIEL = "anmeldung_ziel";
 
 const basis = `${config.keycloakUrl}/realms/${config.realm}/protocol/openid-connect`;
 const redirectUri = () => `${window.location.origin}/`;
@@ -29,6 +30,8 @@ export async function anmelden(): Promise<void> {
   const state = zufallsText(16);
   sessionStorage.setItem(SCHLUESSEL_VERIFIER, verifier);
   sessionStorage.setItem(SCHLUESSEL_STATE, state);
+  // Wohin der Benutzer eigentlich wollte (z. B. ein Lesezeichen auf einen Antrag), damit er nach dem Login dort landet.
+  sessionStorage.setItem(SCHLUESSEL_ZIEL, window.location.pathname + window.location.search);
   const parameter = new URLSearchParams({
     client_id: config.clientId,
     response_type: "code",
@@ -79,8 +82,15 @@ export async function initialisiereAnmeldung(): Promise<boolean> {
   idToken = token.id_token ?? null;
   anmeldung = leseToken(accessToken);
   // Code und state aus der Adresszeile entfernen (der Code ist ohnehin nur einmal gültig).
-  window.history.replaceState({}, "", url.pathname);
+  window.history.replaceState({}, "", leseZiel() ?? url.pathname);
   return true;
+}
+
+/** Nur Pfade innerhalb dieser Anwendung ("/..." aber nicht "//..."), sonst wäre es eine offene Weiterleitung. */
+function leseZiel(): string | null {
+  const ziel = sessionStorage.getItem(SCHLUESSEL_ZIEL);
+  sessionStorage.removeItem(SCHLUESSEL_ZIEL);
+  return ziel && ziel.startsWith("/") && !ziel.startsWith("//") ? ziel : null;
 }
 
 export function abmelden(): void {
