@@ -577,3 +577,62 @@ hintereinander grün. Die Reihenfolge „erst Antrag, dann Audit“ ist wichtig:
    zurücksetzt, fällt so nicht auf.
 5. **Wie verhindert ihr zwei gleiche laufende Nummern bei Gleichzeitigkeit?** Versionsprüfung des Antrags zuerst
    (nur ein Gewinner schreibt weiter) und `UNIQUE (antrag_id, lfd_nr)` als zweite Sicherung.
+
+---
+
+## M10 – Auszahlung und Skalierung: IBAN, Idempotenz, Outbox, Rate Limit
+
+*Vergleich: Der Idempotency-Key ist wie eine Bestellnummer: Schickt man dieselbe Bestellung zweimal ab, wird sie nur
+einmal gebucht. Die Outbox ist wie ein Postausgang-Ordner: Man legt den Brief und die Buchung gleichzeitig ab, und
+ein Bote trägt die Briefe später aus (in .NET z. B. ein `BackgroundService`, in TypeScript ein Job-Worker).*
+
+### Was gebaut wurde
+- **IBAN verschlüsselt** (AES-256-GCM): in der Datenbank nur Bytes, in der API nur maskiert (`DE89 **** … 30 00`).
+- **Idempotency-Key** beim Anlegen (optional) und bei der Auszahlung (Pflicht).
+- **Auszahlung per Outbox**: Anfrage legt Auszahlung und Nachricht in *einer* Transaktion an, ein Worker führt aus.
+- **Neuer Status AUSGEZAHLT**, den nur der Worker setzt (nie ein Benutzer über `/statuswechsel`).
+- **Rate Limiting** (Zähler in PostgreSQL) und **Größenlimits** (Body 413, Header 8 KB).
+- **Zwei API-Instanzen** hinter nginx im Compose-Profil `app`.
+
+### Verschlüsselung
+GCM verschlüsselt und prüft zugleich, ob jemand die Daten verändert hat. Pro IBAN gibt es einen neuen zufälligen
+**Nonce** (12 Byte); den nie wiederverwenden. Die Antrags-ID geht als „zusätzliche Daten“ ein: Kopiert man die
+verschlüsselte IBAN in einen anderen Antrag, scheitert die Entschlüsselung. Mit der **Schlüsselversion** kann man später
+einen neuen Schlüssel einführen, ohne alte IBANs unlesbar zu machen. Der Schlüssel steht nur in der Umgebung, nie im Repository.
+
+### Wie der Idempotency-Key bei 20 gleichzeitigen Anfragen funktioniert
+Alle 20 machen `INSERT … ON CONFLICT DO NOTHING` auf dieselbe Zeile (`PRIMARY KEY`). PostgreSQL lässt eine Anfrage
+gewinnen; die anderen **warten**, bis sie committet hat, und lesen dann ihr Ergebnis. Es gibt also keinen Wettlauf in
+unserem Java-Code, die Datenbank ist der Schiedsrichter. Scheitert der Gewinner, wird seine Zeile zurückgerollt und der
+nächste wird Gewinner. (Vergleich: ein `UNIQUE`-Index in SQL Server mit `IGNORE_DUP_KEY`.)
+
+### Outbox: warum nicht einfach direkt zahlen?
+Würde man erst die Datenbank ändern und dann den Zahlungsdienst aufrufen (oder umgekehrt), könnte dazwischen etwas
+abstürzen, und beides wäre nicht mehr im Gleichklang. Mit der Outbox wird *nur die Absicht* in derselben Transaktion
+gespeichert. Der Worker holt Nachrichten mit `FOR UPDATE SKIP LOCKED` ab: „sperre eine freie Zeile, überspringe die, die
+ein anderer gerade bearbeitet“. So können mehrere Instanzen parallel arbeiten, ohne dieselbe Nachricht zu nehmen.
+Die Zustellung ist „mindestens einmal“, deshalb muss der Zahlungsdienst gleiche Auszahlungs-IDs idempotent behandeln.
+Bei Fehlern wartet der Worker 10 s, 20 s, 40 s, 80 s (Backoff) und gibt nach 5 Versuchen auf (`FEHLER`).
+
+### Stolpersteine
+- **Version nach dem Speichern der IBAN:** Das Setzen der IBAN nach dem ersten `save` zählte die Version hoch, die Antwort
+  zeigte aber noch die alte. Ergebnis: das erste `If-Match` bekam 412. Fix: nach dem Setzen sofort schreiben (`flush`), dann antworten.
+  Aufgefallen durch die neuen Integrationstests, nicht durch Nachdenken.
+- **Rate-Limit-Filter ist absichtlich kein Bean:** Sonst hängt Spring Boot ihn zusätzlich vor die Sicherheitskette, wo noch
+  niemand angemeldet ist.
+- **Modulgrenzen:** `iban`, `idempotenz` und `begrenzung` kennen keine anderen Module; `auszahlung` baut auf `antrag`,
+  `audit` und `idempotenz` auf. So gibt es keine Zyklen.
+- Pflicht-Variablen in `docker-compose.yml` (`${X:?}`) hätten schon `docker compose up` ohne Profil blockiert; deshalb leere Standardwerte.
+- Beim Test mit zwei echten Prozessen fiel das Minutenfenster mitten in den Test: Zähler in zwei Zeilen. Das ist das bekannte
+  Verhalten fester Fenster, kein Fehler.
+
+### 5 Interviewfragen
+1. **Was bedeutet Idempotenz und wie erreicht ihr sie?** Gleiche Anfrage mehrfach = gleiche Wirkung. Client schickt einen Schlüssel,
+   die Datenbank erzwingt per `PRIMARY KEY`, dass nur eine Anfrage ausführt; Wiederholungen bekommen das gespeicherte Ergebnis.
+2. **Was ist das Transactional-Outbox-Muster und welches Problem löst es?** Zustandsänderung und Nachricht in einer Transaktion
+   speichern, später zustellen. Vermeidet „Datenbank geändert, Nachricht verloren“ (und umgekehrt) ohne verteilte Transaktion.
+3. **Wozu `FOR UPDATE SKIP LOCKED`?** Mehrere Worker holen Zeilen ab, ohne zu warten oder dieselbe zu nehmen.
+4. **Warum AES-GCM und was ist ein Nonce?** GCM schützt Vertraulichkeit und Unverändertheit. Der Nonce macht gleiche Klartexte
+   zu verschiedenen Chiffraten; mit demselben Schlüssel darf er nie doppelt vorkommen.
+5. **Warum liegen die Rate-Limit-Zähler in der Datenbank und nicht im Speicher?** Bei mehreren Instanzen gälte sonst das Limit je
+   Instanz; mit gemeinsamer Datenbank gilt es für alle. Preis: ein Schreibzugriff pro Anfrage; Alternative wäre Redis oder ein Proxy-Limit.
