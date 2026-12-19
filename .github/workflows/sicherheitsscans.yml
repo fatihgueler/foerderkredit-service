@@ -1,5 +1,13 @@
 # Sicherheitsscans: Secrets, Abhängigkeiten und Container-Image.
 # Ein Fund mit hohem Schweregrad lässt den Lauf fehlschlagen.
+#
+# Hinweis zu trivy-action: Im März 2026 wurden fast alle Tags dieser Action auf schädlichen Code
+# umgebogen (Supply-Chain-Angriff). Version 0.35.0 ist durch "immutable releases" geschützt und war
+# nicht betroffen. Nicht auf andere Tags wechseln, ohne sie zu prüfen. Besser wäre das Festnageln
+# auf einen geprüften Commit-Hash (SHA).
+#
+# Dependency Review braucht in den Repo-Einstellungen aktivierten "Dependency graph"
+# (Settings > Advanced Security).
 name: Sicherheitsscans
 
 on:
@@ -33,7 +41,7 @@ jobs:
       - name: Code auschecken
         uses: actions/checkout@v5
       - name: Trivy Dateisystem-Scan
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: fs
           scan-ref: .
@@ -63,7 +71,7 @@ jobs:
       - name: Image bauen
         run: docker build -t foerderkredit-service:ci .
       - name: Trivy Image-Scan
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: foerderkredit-service:ci
           scanners: vuln
