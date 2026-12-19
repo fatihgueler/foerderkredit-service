@@ -1,5 +1,7 @@
 package de.gueler.foerderkredit.regeln;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -33,7 +35,7 @@ public class PruefungController {
     @ApiResponse(responseCode = "404", description = "Antrag nicht gefunden",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    public PruefungsErgebnis pruefe(@PathVariable UUID id) {
-        return foerderpruefungService.pruefe(id);
+    public PruefungsErgebnis pruefe(@PathVariable UUID id, @AuthenticationPrincipal Benutzer benutzer) {
+        return foerderpruefungService.pruefe(id, benutzer);
     }
 }

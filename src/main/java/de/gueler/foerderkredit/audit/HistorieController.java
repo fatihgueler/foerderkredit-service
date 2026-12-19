@@ -1,5 +1,7 @@
 package de.gueler.foerderkredit.audit;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -34,7 +36,7 @@ public class HistorieController {
     @ApiResponse(responseCode = "404", description = "Antrag nicht gefunden",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    public List<AuditEintragResponse> historie(@PathVariable UUID id) {
-        return auditService.historie(id);
+    public List<AuditEintragResponse> historie(@PathVariable UUID id, @AuthenticationPrincipal Benutzer benutzer) {
+        return auditService.historie(id, benutzer);
     }
 }

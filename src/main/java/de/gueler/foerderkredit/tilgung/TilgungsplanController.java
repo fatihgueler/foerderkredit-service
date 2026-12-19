@@ -1,5 +1,7 @@
 package de.gueler.foerderkredit.tilgung;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -36,7 +38,7 @@ public class TilgungsplanController {
     @ApiResponse(responseCode = "422", description = "Mit den Antragsdaten ist kein Tilgungsplan berechenbar",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    public Tilgungsplan tilgungsplan(@PathVariable UUID id) {
-        return tilgungsplanService.berechne(id);
+    public Tilgungsplan tilgungsplan(@PathVariable UUID id, @AuthenticationPrincipal Benutzer benutzer) {
+        return tilgungsplanService.berechne(id, benutzer);
     }
 }

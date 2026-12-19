@@ -1,6 +1,10 @@
 package de.gueler.foerderkredit.common;
 
 import de.gueler.foerderkredit.antrag.AntragNichtGefundenException;
+import de.gueler.foerderkredit.antrag.UngueltigerIfMatchException;
+import de.gueler.foerderkredit.antrag.VeralteteVersionException;
+import de.gueler.foerderkredit.antrag.VorbedingungFehltException;
+import de.gueler.foerderkredit.sicherheit.KeineBerechtigungException;
 import de.gueler.foerderkredit.tilgung.TilgungsplanNichtBerechenbarException;
 import de.gueler.foerderkredit.workflow.NichtFoerderfaehigException;
 import de.gueler.foerderkredit.workflow.UngueltigerStatuswechselException;
@@ -145,6 +149,39 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "Der Antrag wurde zwischenzeitlich von jemand anderem geändert. "
                         + "Bitte den Antrag neu laden und den Statuswechsel erneut versuchen.");
         problem.setTitle("Gleichzeitige Änderung");
+        return problem;
+    }
+
+    /** 403: Angemeldet, aber die Rolle erlaubt diese Aktion nicht. */
+    @ExceptionHandler(KeineBerechtigungException.class)
+    public ProblemDetail behandleKeineBerechtigung(KeineBerechtigungException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        problem.setTitle("Zugriff verweigert");
+        return problem;
+    }
+
+    /** 428: Eine Änderung braucht den Header If-Match mit dem ETag des Antrags. */
+    @ExceptionHandler(VorbedingungFehltException.class)
+    public ProblemDetail behandleIfMatchFehlt(VorbedingungFehltException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_REQUIRED, ex.getMessage());
+        problem.setTitle("If-Match erforderlich");
+        return problem;
+    }
+
+    /** 412: Der Client kennt nur einen alten Stand des Antrags. */
+    @ExceptionHandler(VeralteteVersionException.class)
+    public ProblemDetail behandleVeralteteVersion(VeralteteVersionException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED, ex.getMessage());
+        problem.setTitle("Veralteter Stand");
+        problem.setProperty("aktuelleVersion", ex.getAktuelleVersion());
+        return problem;
+    }
+
+    /** 400: If-Match ist kein ETag in der erwarteten Form. */
+    @ExceptionHandler(UngueltigerIfMatchException.class)
+    public ProblemDetail behandleUngueltigesIfMatch(UngueltigerIfMatchException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Ungültige Eingabe");
         return problem;
     }
 

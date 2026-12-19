@@ -12,4 +12,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface AntragRepository extends JpaRepository<Antrag, UUID> {
 
     Page<Antrag> findByStatus(AntragStatus status, Pageable pageable);
+
+    // Mandantentrennung: Hausbank-Berater fragen immer mit ihrer eigenen hausbank_id.
+    Page<Antrag> findByHausbankId(String hausbankId, Pageable pageable);
+
+    Page<Antrag> findByHausbankIdAndStatus(String hausbankId, AntragStatus status, Pageable pageable);
 }

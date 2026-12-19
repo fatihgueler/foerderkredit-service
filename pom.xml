@@ -53,6 +53,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
         </dependency>
+        <!-- Anmeldung: Das Backend ist ein OAuth2 Resource Server. Es prüft Tokens (JWT), die
+             Keycloak ausstellt: Signatur, Aussteller (Issuer) und Zielgruppe (Audience). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
         <!-- Bean Validation (@NotNull, @Size, ...) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -104,6 +110,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Test: Security im MockMvc (authentication(), jwt()) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server-test</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Test: Modulith-Verifikation der Modulgrenzen -->

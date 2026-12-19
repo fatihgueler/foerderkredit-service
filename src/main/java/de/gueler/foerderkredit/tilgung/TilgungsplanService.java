@@ -1,5 +1,6 @@
 package de.gueler.foerderkredit.tilgung;
 
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import de.gueler.foerderkredit.antrag.Antrag;
 import de.gueler.foerderkredit.antrag.AntragService;
 import java.time.LocalDate;
@@ -27,8 +28,8 @@ public class TilgungsplanService {
      * So ist der Plan für denselben Antrag immer gleich, egal wann er abgerufen wird.
      */
     @Transactional(readOnly = true)
-    public Tilgungsplan berechne(UUID antragId) {
-        Antrag antrag = antragService.findeAntrag(antragId);
+    public Tilgungsplan berechne(UUID antragId, Benutzer benutzer) {
+        Antrag antrag = antragService.findeAntrag(antragId, benutzer);
         LocalDate ersteRateAm = LocalDate.ofInstant(antrag.getErstelltAm(), ZEITZONE)
                 .withDayOfMonth(1)
                 .plusMonths(1);

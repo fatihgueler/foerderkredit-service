@@ -1,0 +1,5 @@
+# Profil "demo" (lokal): ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
+# NIEMALS in einer echten Umgebung einschalten.
+foerderkredit:
+  sicherheit:
+    swagger-offen: true

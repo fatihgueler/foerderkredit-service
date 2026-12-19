@@ -7,6 +7,7 @@ import java.util.UUID;
 /** Antwort-DTO für einen Antrag. Enthält nur Daten, die nach außen gehen dürfen. */
 public record AntragResponse(
         UUID id,
+        String hausbankId,
         String antragstellerName,
         Rechtsform rechtsform,
         Branche branche,
@@ -20,13 +21,15 @@ public record AntragResponse(
         String verwendungszweck,
         AntragStatus status,
         Instant erstelltAm,
-        Instant geaendertAm
+        Instant geaendertAm,
+        long version
 ) {
 
     /** Übersetzt die Entity in das DTO. */
     public static AntragResponse von(Antrag antrag) {
         return new AntragResponse(
                 antrag.getId(),
+                antrag.getHausbankId(),
                 antrag.getAntragstellerName(),
                 antrag.getRechtsform(),
                 antrag.getBranche(),
@@ -40,6 +43,7 @@ public record AntragResponse(
                 antrag.getVerwendungszweck(),
                 antrag.getStatus(),
                 antrag.getErstelltAm(),
-                antrag.getGeaendertAm());
+                antrag.getGeaendertAm(),
+                antrag.getVersion());
     }
 }

@@ -1,5 +1,6 @@
 package de.gueler.foerderkredit.audit;
 
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import de.gueler.foerderkredit.antrag.AntragService;
 import de.gueler.foerderkredit.antrag.AntragStatus;
 import java.util.List;
@@ -36,9 +37,9 @@ public class AuditService {
 
     /** Alle Statuswechsel eines Antrags, ältester zuerst. 404, wenn es den Antrag nicht gibt. */
     @Transactional(readOnly = true)
-    public List<AuditEintragResponse> historie(UUID antragId) {
+    public List<AuditEintragResponse> historie(UUID antragId, Benutzer benutzer) {
         // Prüft, dass der Antrag existiert. Sonst wäre die Antwort eine leere Liste statt 404.
-        antragService.findeAntrag(antragId);
+        antragService.findeAntrag(antragId, benutzer);
         return auditRepository.findByAntragIdOrderByZeitpunktAsc(antragId).stream()
                 .map(AuditEintragResponse::von)
                 .toList();
