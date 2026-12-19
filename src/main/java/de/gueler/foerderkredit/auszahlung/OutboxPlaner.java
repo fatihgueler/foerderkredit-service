@@ -4,12 +4,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /** Ruft den Outbox-Worker regelmäßig auf. Mit {@code foerderkredit.auszahlung.worker-aktiv=false} abschaltbar. */
 @Configuration
-@EnableScheduling
 @ConditionalOnProperty(name = "foerderkredit.auszahlung.worker-aktiv", havingValue = "true", matchIfMissing = true)
 public class OutboxPlaner {
 

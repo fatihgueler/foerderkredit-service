@@ -2,7 +2,13 @@ package de.gueler.foerderkredit.sicherheit;
 
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import de.gueler.foerderkredit.begrenzung.BegrenzungsEinstellungen;
+import de.gueler.foerderkredit.begrenzung.RateLimitFilter;
+import de.gueler.foerderkredit.begrenzung.RateLimitService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -90,7 +96,14 @@ public class SicherheitsKonfiguration {
 
     @Bean
     @Order(1)
-    SecurityFilterChain apiKette(HttpSecurity http, ProblemFehlerAntworten fehlerAntworten) throws Exception {
+    SecurityFilterChain apiKette(HttpSecurity http, ProblemFehlerAntworten fehlerAntworten,
+                                 ObjectProvider<RateLimitService> rateLimitService,
+                                 ObjectProvider<BegrenzungsEinstellungen> begrenzung,
+                                 JsonMapper jsonMapper) throws Exception {
+        // Das Rate Limit gehört NACH die Token-Prüfung (erst dann kennt man den Benutzer). In reinen
+        // Web-Slice-Tests gibt es den Zähler-Service nicht; dann entfällt der Filter.
+        rateLimitService.ifAvailable(service -> http.addFilterAfter(
+                new RateLimitFilter(service, begrenzung.getObject(), jsonMapper), BearerTokenAuthenticationFilter.class));
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(sitzung -> sitzung.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

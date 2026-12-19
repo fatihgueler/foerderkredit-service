@@ -7,12 +7,14 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Startpunkt der Anwendung. {@code @SpringBootApplication} sucht alle Komponenten
  * in diesem Paket und seinen Unterpaketen.
  */
 @SpringBootApplication
+@EnableScheduling
 @OpenAPIDefinition(info = @Info(
         title = "Förderkredit-Service",
         version = "1.0",
