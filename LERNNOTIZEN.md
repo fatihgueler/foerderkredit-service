@@ -400,14 +400,22 @@ README. (Vergleich: ArchUnit-Regeln in .NET, oder ESLint-Regeln gegen verbotene 
 | CodeQL | unsichere Muster im eigenen Code (z. B. SQL-Injection) |
 | gitleaks | versehentlich eingecheckte Passwörter oder Schlüssel, auch in alter Historie |
 | Trivy (`pom.xml`) | bekannte Sicherheitslücken in Bibliotheken |
-| Trivy (Image) | Lücken im Betriebssystem und in Bibliotheken des Images |
+| Trivy (Image) | Lücken im Betriebssystem und in Bibliotheken des Images (fand 6 echte Funde im Basis-Image) |
 | Dependency Review | neue verwundbare Abhängigkeiten in einem Pull Request |
 | SBOM (CycloneDX) | Stückliste: welche Bibliotheken in welcher Version stecken (102 Komponenten) |
 
-### Ehrliche Einschränkungen
-- Das Image konnte lokal nicht gebaut werden (Docker Hub Rate Limit). Es wird in der CI gebaut.
-- Die Versionen der GitHub-Actions konnten nicht online geprüft werden. Läuft ein Workflow
-  beim ersten Mal nicht, ist das zuerst dort zu prüfen.
+### Was beim ersten CI-Lauf schiefging (und was es lehrt)
+- **Falsche Action-Version**: Den Tag `trivy-action@0.33.1` gibt es nicht. Ich hatte die Version
+  vermutet und aus der Entwicklungsumgebung nicht prüfen können. Lehre: Versionen von
+  Sicherheits-Tools immer nachschlagen, nicht raten. Dabei zeigte sich ein Angriff von März 2026:
+  Bei dieser Action wurden fast alle Tags auf Schadcode umgebogen. Nur geschützte Releases
+  (0.35.0) waren sicher. Daher die Empfehlung, Actions per Commit-Hash festzunageln.
+- **Echte Funde im Image**: Der Image-Scan fand 6 Schwachstellen (HIGH) im Basis-Image
+  (glibc, shadow, ein ungenutztes Go-Programm `pebble`). Fix: `apt-get upgrade` im Dockerfile und
+  `pebble` entfernen. Danach war der Scan grün. Die Java-Bibliotheken selbst hatten 0 Funde.
+- **Dependency Review**: scheitert, weil im Repository der "Dependency graph" nicht aktiviert ist.
+  Das ist eine Einstellung auf GitHub, kein Code.
+- **Lokal nicht baubar**: Docker Hub Rate Limit und fehlender Netzzugang der Container.
 
 ### Interviewfragen
 1. **„Warum haben Sie Spring Boot aktualisiert?“**

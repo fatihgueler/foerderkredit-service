@@ -407,8 +407,15 @@ Stand nach Meilenstein M7 (Fundament) fehlen noch:
 - **Sollzins vom Antragsteller:** Er wird im Request mitgeschickt, statt aus einem Förderprogramm zu kommen.
 - **Veraltete Daten im Browser:** `@Version` schützt nur gleichzeitige Transaktionen, nicht vor einem
   alten Stand beim Client (ETag/If-Match fehlt).
-- **Docker-Image lokal nicht gebaut:** Beim Erstellen des Dockerfiles war Docker Hub vom
-  Entwicklungsrechner aus durch ein Rate Limit blockiert. Der Image-Bau wird in der CI geprüft.
-  Die Schicht-Extraktion und der Start der Anwendung wurden separat lokal getestet.
+- **Docker-Image nur in der CI gebaut:** Lokal war der Image-Bau in der Entwicklungsumgebung nicht
+  möglich (Docker Hub Rate Limit, Container ohne Zugang zu Maven Central). In GitHub Actions wird das
+  Image gebaut, mit Trivy gescannt und auf Nicht-Root geprüft (grün). Das Basis-Image enthielt
+  Schwachstellen (glibc, shadow, ein Go-Programm), die das Dockerfile jetzt durch Updates bzw.
+  Entfernen behebt. Neue Funde sind jederzeit möglich, deshalb läuft der Scan auch wöchentlich.
+- **Dependency Review erfordert Einstellung:** Der Job schlägt fehl, solange im Repository der
+  "Dependency graph" nicht aktiviert ist (Settings > Advanced Security).
+- **Action-Versionen nicht festgenagelt:** Die GitHub Actions sind über Tags eingebunden, nicht über
+  Commit-Hashes. Bei `trivy-action` gab es 2026 einen Angriff auf Tags, daher ist dort eine
+  geschützte Version (0.35.0) gewählt. Besser wäre Festnageln auf geprüfte Hashes.
 
 Diese Punkte sind für die Meilensteine M8 bis M10 geplant.
