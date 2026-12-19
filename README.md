@@ -21,6 +21,7 @@ Portfolio-Projekt von Fatih Güler (Umschulung Fachinformatiker Anwendungsentwic
 - [Starten](#starten)
 - [API und Beispiel-Requests](#api-und-beispiel-requests)
 - [Frontend](#frontend)
+- [Betrieb: Logs, Metriken, Lasttest](#betrieb-logs-metriken-lasttest)
 - [Teststrategie](#teststrategie)
 - [Fachliche Entscheidungen](#fachliche-entscheidungen)
 - [Die fiktiven Förderregeln](#die-fiktiven-förderregeln)
@@ -411,6 +412,76 @@ Der Playwright-Test braucht laufendes Backend, Keycloak und PostgreSQL (siehe �
 Sind die Playwright-Browser nicht installiert, kann `CHROMIUM_PFAD` auf ein vorhandenes Chromium zeigen.
 Die CI baut das Frontend, prüft Typen, führt die Unit-Tests aus und prüft mit `npm audit` die Laufzeit-Abhängigkeiten.
 
+**Bilder** (lokal erzeugt, alle Daten erfunden; erzeugt mit `frontend/scripts/screenshots.mjs`):
+
+| Übersicht | Antrag mit Förderprüfung |
+|---|---|
+| ![Übersicht](docs/screenshots/uebersicht.png) | ![Antrag](docs/screenshots/antrag-detail.png) |
+| **Tilgungsplan** | **Freigabe** |
+| ![Tilgungsplan](docs/screenshots/tilgungsplan.png) | ![Freigabe](docs/screenshots/freigabe.png) |
+
+![Audit mit Kettenprüfung](docs/screenshots/audit.png)
+
+
+---
+
+## Betrieb: Logs, Metriken, Lasttest
+
+### Strukturierte Logs und Korrelations-ID
+
+Jede Anfrage bekommt eine Korrelations-ID (`KorrelationsIdFilter`). Sie steht im Antwort-Header `X-Correlation-Id` und im
+Log-Kontext (MDC `korrelationsId`), also in jeder Logzeile dieser Anfrage. Schickt der Client selbst eine ID mit, wird sie nur
+übernommen, wenn sie aus Buchstaben, Ziffern und Bindestrichen besteht (8 bis 64 Zeichen); sonst entsteht eine neue
+(Schutz vor Log Injection).
+
+Mit dem Profil `json` schreibt die Anwendung JSON-Zeilen im Elastic Common Schema (eingebaute Funktion von Spring Boot):
+
+```bash
+SPRING_PROFILES_ACTIVE=json ./mvnw spring-boot:run
+```
+
+### Health und Metriken
+
+Spring Boot Actuator läuft auf einem **eigenen Port** (`MANAGEMENT_PORT`, Standard 8081), ohne Token, und ist im Compose-Setup
+nicht veröffentlicht. Auf dem API-Port 8080 bleibt `/actuator` gesperrt (401). Freigegeben sind nur `health` und `metrics`.
+
+```bash
+curl http://localhost:8081/actuator/health
+curl http://localhost:8081/actuator/metrics/http.server.requests
+curl http://localhost:8081/actuator/metrics/foerderkredit.ratelimit.abgelehnt
+curl http://localhost:8081/actuator/metrics/foerderkredit.auszahlung.verarbeitet
+```
+
+Eigene Zähler: `foerderkredit.auszahlung.verarbeitet` (Tag `ergebnis`: `ausgezahlt`, `wiederholt`, `endgueltig_fehlgeschlagen`)
+und `foerderkredit.ratelimit.abgelehnt` (Tag `art`: `benutzer`, `anonym`). Ein Export nach Prometheus ist nicht eingebaut
+(dafür wäre eine weitere Bibliothek nötig).
+
+### Lasttest mit k6
+
+`lasttest/lesen-und-anlegen.js`: Ein Berater liest Programme und die Antragsliste; etwa jede zehnte Runde legt er einen Antrag an
+(mit Idempotency-Key). k6 ist **nicht** Teil des Projekts und wurde nicht installiert, sondern als Programmdatei (v1.4.0) separat geladen.
+
+```bash
+k6 run -e VUS=20 -e DAUER=40s lasttest/lesen-und-anlegen.js
+```
+
+**Gemessen am 19.12.2026** mit 20 gleichzeitigen virtuellen Benutzern über 40 Sekunden. Alles lief auf **einer** Maschine
+(4 CPU-Kerne, 16 GB RAM, im Container): k6, eine Instanz der API, PostgreSQL 16 und Keycloak. Die Zahlen sind deshalb
+nur ein grober Anhaltspunkt für dieses Setup, keine Aussage über Produktivbetrieb.
+
+| Lauf | Anfragen | Durchsatz | Antwortzeit Median / p95 / p99 | Fehler |
+|---|---|---|---|---|
+| Rate Limit **aus** (`FOERDERKREDIT_BEGRENZUNG_AKTIV=false`) | 37.523 | 929 Anfragen/s | 17,8 / 44,4 / 67,3 ms | 0 von 37.523 |
+| Rate Limit **an** (Standardwerte) | 84.365 | 2.106 Anfragen/s | siehe unten | 83.644 von 84.365 mit 429 |
+
+Im Lauf mit Limit kamen 720 Anfragen durch (300 lesende je Fenster für Programme und Liste, 60 schreibende; die 40 Sekunden
+überspannten zwei Minutenfenster), alle weiteren bekamen sofort `429`. Die Zahl der Ablehnungen stimmt mit dem Zähler
+`foerderkredit.ratelimit.abgelehnt` (83.644) überein. Die Antwortzeiten dieses Laufs sind nicht aussagekräftig, weil fast
+alle Antworten schnelle Ablehnungen waren; für die Kapazität zählt der erste Lauf.
+
+Nicht gemessen wurden: mehrere Instanzen hinter nginx, längere Läufe, Statuswechsel und Auszahlungen unter Last.
+
+
 ---
 
 ## Teststrategie
@@ -636,7 +707,7 @@ Dies ist ein **Lern- und Portfolio-Projekt**. Es ist nicht für den Betrieb in e
 erhebt keinen Anspruch auf aufsichtsrechtliche Konformität. Alle Programme, Personen und Banken sind
 frei erfunden.
 
-Stand nach Meilenstein M11 (Frontend) fehlen noch:
+Stand nach Meilenstein M12 (Feinschliff) fehlen noch:
 
 - **Im Standardlauf kein Datenbank-Schutz für das Audit-Log:** Nur wer die Anwendung mit dem Benutzer
   `foerderkredit_app` startet (siehe „Starten“), bekommt die Rechtebeschränkung. Der Standardlauf nutzt aus
@@ -659,6 +730,10 @@ Stand nach Meilenstein M11 (Frontend) fehlen noch:
 - **Rate Limiting:** Festes Zeitfenster (an der Fensterkante sind kurzzeitig bis zu doppelt so viele Anfragen möglich),
   kostet eine Datenbank-Schreiboperation pro Anfrage, bei Datenbankproblemen wird durchgelassen. Anfragen mit ungültigem Token
   beantwortet schon die Token-Prüfung (vor dem Zähler). Die IP-Erkennung hinter einem Proxy setzt `SERVER_FORWARD_HEADERS_STRATEGY=native` voraus.
+- **Betrieb:** Der Management-Port (8081) ist ohne Anmeldung offen und darf nie veröffentlicht werden. Es gibt kein Prometheus-Export, keine
+  Dashboards, keine Alarme und keinen verteilten Trace; die Korrelations-ID verbindet nur die Logzeilen einer Anfrage.
+  Dass das JSON-Log die Korrelations-ID als Feld enthält, ist durch die Dokumentation von Spring Boot (MDC wird übernommen), aber nicht durch einen eigenen Test belegt.
+- **Lasttest nur klein und lokal:** Ein Skript, eine Instanz, alles auf einer Maschine, 40 Sekunden. Keine Aussage über Skalierung auf mehrere Instanzen.
 - **Zwei Instanzen nur lokal geprüft:** Das Compose-Profil `app` konnte hier nicht als Images gebaut werden (nicht verifiziert).
   Geprüft wurde: Compose-Datei ist gültig, und zwei echte Instanzen (zwei Java-Prozesse, eine Datenbank) teilen sich den Rate-Limit-Zähler.
   Die nginx-Konfiguration wurde nicht ausgeführt (Docker-Hub-Limit beim Laden des Images).

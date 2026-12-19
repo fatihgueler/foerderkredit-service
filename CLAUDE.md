@@ -11,6 +11,7 @@ Korrektheit und Nachvollziehbarkeit gehen vor Feature-Menge.
   Testcontainers, GitHub Actions, Spring Modulith (Modulgrenzen-Test); Frontend in `frontend/` (React, TypeScript, Vite, Tailwind, shadcn/ui, Vitest, Playwright)
 - Paket `de.gueler.foerderkredit` mit `antrag`, `programm`, `regeln`, `tilgung`, `workflow`, `audit`, `sicherheit`, `iban`, `idempotenz`, `auszahlung`, `begrenzung`, `common`
 - Die Anwendung braucht `AUDIT_HMAC_SCHLUESSEL` (>= 32 Zeichen) und `IBAN_SCHLUESSEL_1` (32 Byte, Base64), beide nie einchecken; Tests haben einen eigenen Testschlüssel
+- Betrieb: Actuator (health, metrics) nur auf Management-Port 8081, Profil `json` für JSON-Logs, Korrelations-ID (`X-Correlation-Id`), k6-Skript in `lasttest/`
 - Bauen und testen: `./mvnw verify` (Unit-Tests `*Test`, Integrationstests `*IT` mit Docker)
 
 ## Stil (beibehalten)
