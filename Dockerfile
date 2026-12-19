@@ -15,6 +15,13 @@ RUN mvn -B -ntp -DskipTests package \
 
 # ---- Stufe 2: Laufzeit ----
 FROM eclipse-temurin:21-jre
+# Sicherheits-Updates des Betriebssystems einspielen: Das Basis-Image hinkt den Ubuntu-Updates
+# hinterher (Trivy fand u. a. glibc und shadow). Außerdem das mitgelieferte Go-Programm "pebble"
+# entfernen: Es gehört zu keinem Paket, wird von dieser Anwendung nicht gebraucht und hatte
+# Schwachstellen in der Go-Standardbibliothek.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* /usr/bin/pebble
 # Eigener Benutzer ohne Login-Shell und ohne Root-Rechte.
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
