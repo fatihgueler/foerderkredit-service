@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Demo-Zugangsdaten aus keycloak/foerderkredit-realm.json (nur lokal, alles erfunden).
-const PASSWORT = "demo-passwort";
+// Gegen eine Demo im Netz: E2E_PASSWORT setzen (dort ist das Passwort zufällig, nicht "demo-passwort").
+const PASSWORT = process.env.E2E_PASSWORT ?? "demo-passwort";
 const IBAN = "DE89 3704 0044 0532 0130 00"; // öffentliches Beispiel aus der IBAN-Dokumentation
 
 async function anmelden(page: Page, benutzer: string) {

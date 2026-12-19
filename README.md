@@ -22,6 +22,7 @@ Portfolio-Projekt von Fatih Güler (Umschulung Fachinformatiker Anwendungsentwic
 - [API und Beispiel-Requests](#api-und-beispiel-requests)
 - [Frontend](#frontend)
 - [Betrieb: Logs, Metriken, Lasttest](#betrieb-logs-metriken-lasttest)
+- [Demo im Netz (Railway)](#demo-im-netz-railway)
 - [Teststrategie](#teststrategie)
 - [Fachliche Entscheidungen](#fachliche-entscheidungen)
 - [Die fiktiven Förderregeln](#die-fiktiven-förderregeln)
@@ -481,6 +482,40 @@ alle Antworten schnelle Ablehnungen waren; für die Kapazität zählt der erste 
 
 Nicht gemessen wurden: mehrere Instanzen hinter nginx, längere Läufe, Statuswechsel und Auszahlungen unter Last.
 
+
+---
+
+## Demo im Netz (Railway)
+
+Die Anwendung lässt sich als Demo auf [Railway](https://railway.com) betreiben: vier Dienste in einem Projekt
+(`Postgres`, `keycloak`, `api`, `frontend`), jeder aus diesem Repository gebaut. Das ist **eine Vorführung, kein Produktivbetrieb**.
+
+| Dienst | Quelle | Wichtige Einstellungen |
+|---|---|---|
+| `Postgres` | Railway-Vorlage PostgreSQL | liefert `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` |
+| `keycloak` | `keycloak/Dockerfile` (Root `/keycloak`) | `KC_HOSTNAME`, `KC_PROXY_HEADERS=xforwarded`, `FRONTEND_URL`, `DEMO_PASSWORT`, `KC_BOOTSTRAP_ADMIN_PASSWORD` |
+| `api` | `Dockerfile` im Hauptordner | `DB_*`, `AUDIT_HMAC_SCHLUESSEL`, `IBAN_SCHLUESSEL_1`, `KEYCLOAK_ISSUER`, `KEYCLOAK_JWK_SET_URI` (privates Netz), `CORS_ORIGINS`, `SERVER_FORWARD_HEADERS_STRATEGY=native` |
+| `frontend` | `frontend/Dockerfile` (Root `/frontend`) | `VITE_API_URL`, `VITE_KEYCLOAK_URL` (werden beim Bauen eingebacken) |
+
+**Zugangsdaten stehen nicht im Repository.** Die Schlüssel der API und die Passwörter erzeugt Railway selbst (`${{secret(...)}}`).
+Das Realm-File für das Netz entsteht beim Bauen (`keycloak/Dockerfile`): Der Demo-Client mit Passwort-Flow entfällt, die Adresse des
+Frontends und das Passwort aller Demo-Benutzer kommen aus Umgebungsvariablen. Das Passwort steht in Railway beim Dienst `keycloak`
+unter Variables (`DEMO_PASSWORT`); die Benutzernamen sind dieselben wie lokal (`berater-nord`, `sachbearbeiter`, `freigeber`, `revisor`).
+
+Der Management-Port 8081 (Health, Metriken) ist im Netz nicht erreichbar. Gegen die laufende Demo kann der Playwright-Test laufen:
+
+```bash
+cd frontend
+BASE_URL=https://<frontend-adresse> E2E_PASSWORT=<DEMO_PASSWORT> npm run e2e
+```
+
+**Geprüft am 19.12.2026:** Alle vier Dienste liefen; der Playwright-Test (Antrag, Prüfung, Freigabe, Auszahlung durch den Worker, IBAN nur
+maskiert) lief grün gegen die echten Adressen.
+
+**Grenzen der Demo:** Keycloak läuft im Dev-Modus mit eingebauter Datenbank im Container (Benutzer und Sitzungen gehen bei jedem Neustart
+verloren, das Realm wird neu importiert, Passwort bleibt gleich). Die Seite ist öffentlich erreichbar; wer die Adresse kennt, sieht die
+Anmeldeseite. Die Dienste laufen dauerhaft und kosten Guthaben. Das Rate Limit nutzt die Adresse hinter dem Railway-Proxy (`X-Forwarded-For`).
+Nicht verifiziert: Verhalten bei mehreren Instanzen im Netz, längere Laufzeit, Neustart-Verhalten der Datenbank-Migrationen.
 
 ---
 
