@@ -39,5 +39,51 @@ services:
     volumes:
       - ./keycloak/foerderkredit-realm.json:/opt/keycloak/data/import/foerderkredit-realm.json:ro
 
+  # ---- Profil "app": zwei Instanzen der API hinter einem Reverse Proxy ----
+  # Start: AUDIT_HMAC_SCHLUESSEL=... IBAN_SCHLUESSEL_1=... docker compose --profile app up -d --build
+  # Die beiden Schlüssel müssen in der eigenen Shell gesetzt sein (siehe README); im Repository stehen keine.
+  # Die API ist dann unter http://localhost:8080 erreichbar (nginx verteilt auf api-1 und api-2).
+  api-1: &api
+    profiles: ["app"]
+    build: .
+    image: foerderkredit-service:lokal
+    container_name: foerderkredit-api-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &api-umgebung
+      # Die Anwendung läuft als eingeschränkter DB-Benutzer (DEMO-Passwort); Flyway als Besitzer der Tabellen.
+      DB_URL: jdbc:postgresql://postgres:5432/foerderkredit
+      DB_USER: foerderkredit_app
+      DB_PASSWORD: foerderkredit_app_demo
+      SPRING_FLYWAY_USER: foerderkredit
+      SPRING_FLYWAY_PASSWORD: foerderkredit
+      AUDIT_HMAC_SCHLUESSEL: ${AUDIT_HMAC_SCHLUESSEL:-}
+      IBAN_SCHLUESSEL_1: ${IBAN_SCHLUESSEL_1:-}
+      # Tokens trägt der Browser/Client von localhost:8180; die Schlüssel holt die API aus dem Netzwerk von Compose.
+      KEYCLOAK_ISSUER: http://localhost:8180/realms/foerderkredit
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8180/realms/foerderkredit/protocol/openid-connect/certs
+      # Hinter dem Proxy: echte Client-IP aus X-Forwarded-For (für das Rate Limit ohne Anmeldung).
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+    # Container-Port wird nicht veröffentlicht: Zugriff nur über den Reverse Proxy.
+    expose:
+      - "8080"
+
+  api-2:
+    <<: *api
+    container_name: foerderkredit-api-2
+
+  proxy:
+    profiles: ["app"]
+    image: nginx:1.27-alpine
+    container_name: foerderkredit-proxy
+    depends_on:
+      - api-1
+      - api-2
+    ports:
+      - "8080:80"
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+
 volumes:
   postgres-daten:
