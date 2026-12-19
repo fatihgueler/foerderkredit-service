@@ -1,5 +1,7 @@
 package de.gueler.foerderkredit.tilgung;
 
+import de.gueler.foerderkredit.sicherheit.TestBenutzer;
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -19,9 +21,10 @@ class TilgungsplanServiceTest {
         AntragService antragService = mock(AntragService.class);
         Antrag antrag = AntragTestdaten.gueltig().baue();
         UUID id = UUID.randomUUID();
-        when(antragService.findeAntrag(id)).thenReturn(antrag);
+        Benutzer benutzer = TestBenutzer.benutzer(TestBenutzer.sachbearbeiter());
+        when(antragService.findeAntrag(id, benutzer)).thenReturn(antrag);
 
-        Tilgungsplan plan = new TilgungsplanService(antragService).berechne(id);
+        Tilgungsplan plan = new TilgungsplanService(antragService).berechne(id, benutzer);
 
         LocalDate erstellt = LocalDate.ofInstant(antrag.getErstelltAm(), ZoneId.of("Europe/Berlin"));
         assertThat(plan.raten().get(0).datum()).isEqualTo(erstellt.withDayOfMonth(1).plusMonths(1));

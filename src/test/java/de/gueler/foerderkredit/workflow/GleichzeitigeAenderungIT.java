@@ -1,5 +1,8 @@
 package de.gueler.foerderkredit.workflow;
 
+import de.gueler.foerderkredit.sicherheit.Benutzer;
+import de.gueler.foerderkredit.sicherheit.Rolle;
+import de.gueler.foerderkredit.sicherheit.TestBenutzer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -54,6 +57,13 @@ class GleichzeitigeAenderungIT {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
+    // A ist Beraterin der Hausbank, B ist Sachbearbeiter der Förderbank. Der Bearbeiter im Audit-Log
+    // ist die Kennung aus der Anmeldung.
+    private final Benutzer beraterinA = TestBenutzer.benutzer(
+            TestBenutzer.anmeldung("bearbeiterin.a", "hausbank-nord", Rolle.HAUSBANK_BERATER));
+    private final Benutzer sachbearbeiterB = TestBenutzer.benutzer(
+            TestBenutzer.anmeldung("bearbeiter.b", null, Rolle.FOERDERBANK_SACHBEARBEITER));
+
     @Autowired
     private AntragRepository antragRepository;
     @Autowired
@@ -75,17 +85,19 @@ class GleichzeitigeAenderungIT {
 
         assertThatThrownBy(() -> transaktionVonA.executeWithoutResult(statusVonA -> {
             // A lädt den Antrag: Version 0, Status EINGEREICHT.
-            Antrag standVonA = antragService.findeAntrag(id);
+            Antrag standVonA = antragService.findeAntrag(id, beraterinA);
             assertThat(standVonA.getVersion()).isZero();
 
             // B ist schneller und committet in einer eigenen Transaktion.
             neueTransaktionVonB.executeWithoutResult(statusVonB ->
                     statuswechselService.wechsleStatus(id,
-                            new StatuswechselRequest(AntragStatus.IN_PRUEFUNG, "B war schneller", "bearbeiter.b")));
+                            new StatuswechselRequest(AntragStatus.IN_PRUEFUNG, "B war schneller"),
+                            "\"0\"", sachbearbeiterB));
 
             // A sieht noch ihren alten Stand (EINGEREICHT) und zieht den Antrag zurück.
             statuswechselService.wechsleStatus(id,
-                    new StatuswechselRequest(AntragStatus.ZURUECKGEZOGEN, "A mit altem Stand", "bearbeiterin.a"));
+                    new StatuswechselRequest(AntragStatus.ZURUECKGEZOGEN, "A mit altem Stand"),
+                    "\"0\"", beraterinA);
         })).isInstanceOf(ObjectOptimisticLockingFailureException.class);
 
         // B's Änderung ist erhalten, A hat nichts überschrieben.
@@ -94,7 +106,7 @@ class GleichzeitigeAenderungIT {
         assertThat(inDerDatenbank.getVersion()).isEqualTo(1);
 
         // Nur B's Audit-Eintrag existiert; A's Eintrag wurde mit zurückgerollt.
-        List<AuditEintragResponse> historie = auditService.historie(id);
+        List<AuditEintragResponse> historie = auditService.historie(id, beraterinA);
         assertThat(historie).hasSize(1);
         assertThat(historie.get(0).bearbeiter()).isEqualTo("bearbeiter.b");
     }
@@ -103,8 +115,10 @@ class GleichzeitigeAenderungIT {
     void erhoehtDieVersionBeiJedemStatuswechsel() {
         UUID id = antragRepository.save(AntragTestdaten.gueltig().baue()).getId();
 
-        statuswechselService.wechsleStatus(id, new StatuswechselRequest(AntragStatus.IN_PRUEFUNG, null, "m.mueller"));
-        statuswechselService.wechsleStatus(id, new StatuswechselRequest(AntragStatus.RUECKFRAGE, null, "m.mueller"));
+        statuswechselService.wechsleStatus(id, new StatuswechselRequest(AntragStatus.IN_PRUEFUNG, null),
+                "\"0\"", sachbearbeiterB);
+        statuswechselService.wechsleStatus(id, new StatuswechselRequest(AntragStatus.RUECKFRAGE, null),
+                "\"1\"", sachbearbeiterB);
 
         assertThat(antragRepository.findById(id).orElseThrow().getVersion()).isEqualTo(2);
     }
