@@ -503,3 +503,77 @@ Hinter dem ETag steckt `@Version` aus M6, das auch gleichzeitige Transaktionen s
    Stände; 428 = Header fehlt, 412 = Stand veraltet.
 5. **Warum darf der Bearbeiter nicht im Request stehen?** Sonst kann jeder sich als jemand anderes ausgeben;
    der Audit-Eintrag wäre wertlos. Er muss aus dem geprüften Token kommen.
+
+---
+
+## M9 – Bankprozess: Vier-Augen-Prinzip, Förderprogramme, Audit-Kette
+
+*Vergleich: Das Vier-Augen-Prinzip ist wie ein „Pull Request braucht eine andere Person als den Autor“ in
+GitHub. Die Audit-Kette ist wie ein `git`-Verlauf: Jeder Commit enthält den Hash des Vorgängers, daher fällt
+eine nachträgliche Änderung auf.*
+
+### Was gebaut wurde
+- Neuer Status **WARTET_AUF_FREIGABE**. Bewilligt wird nur noch von dort, nicht mehr direkt aus der Prüfung.
+- **Vier-Augen-Prinzip**: Wer geprüft hat, darf nicht freigeben, auch mit beiden Rollen.
+- **Förderprogramme** (3 erfundene) in der Datenbank. Der Zins kommt aus dem Programm und wird in den Antrag kopiert.
+- **Audit-Kette**: laufende Nummer, HMAC, Prüf-Endpoint für den Revisor, Rechtebeschränkung in der Datenbank.
+
+### Vier-Augen-Prinzip einfach erklärt
+Zwei getrennte Schritte: *prüfen* (Sachbearbeiter) und *freigeben* (Freigeber). Die Anwendung sieht im
+Audit-Log nach, ob der Benutzername schon einen Prüfschritt bei diesem Antrag gemacht hat. Wenn ja: **403**.
+Der Name kommt aus dem Token, nicht aus dem Request, deshalb lässt er sich nicht einfach behaupten.
+Ein Test mit dem Benutzer `sachbearbeiter-freigeber` (hat beide Rollen) beweist, dass die Rolle allein nicht reicht.
+
+### Warum wird der Zins „eingefroren“?
+Im Antrag steht eine **Kopie** des Zinssatzes. Wird das Programm später teurer, bleibt der alte Antrag gleich.
+Sonst würde sich ein schon zugesagter Kredit nachträglich verändern. (Vergleich: Preis im Warenkorb gegen Preis
+im Katalog; in einer Bestellung speichert man den Preis zum Kaufzeitpunkt.) Der Antragsteller kann den Zins
+nicht mehr schicken: Das Feld wird ignoriert.
+
+### Die HMAC-Kette Schritt für Schritt
+1. Jeder Eintrag bekommt eine Nummer (1, 2, 3 …) je Antrag.
+2. Der HMAC wird aus **allen Feldern + dem HMAC des Vorgängers** berechnet, mit einem geheimen Schlüssel.
+3. Ändert jemand einen Eintrag per SQL, stimmt dessen HMAC nicht mehr (er kennt den Schlüssel nicht).
+4. Löscht jemand einen Eintrag, fehlt eine Nummer. Fehlt der letzte, passt der Status des Antrags nicht mehr.
+
+*HMAC* heißt: ein Hash mit Passwort. Ohne das Passwort kann niemand einen gültigen Wert erzeugen. Ein normaler
+Hash (SHA-256 allein) könnte jeder neu berechnen. Der Schlüssel steht nicht in der Datenbank, sonst hätte ein
+Angreifer mit Datenbankzugriff auch den Schlüssel.
+
+Kleines Detail mit großer Wirkung: Beim Zusammenbauen der Eingabe steht vor jedem Feld seine **Länge**. Sonst wären
+„Kommentar `a`, Bearbeiter `b|c`“ und „Kommentar `a|b`, Bearbeiter `c`“ dasselbe, und man könnte Inhalte
+verschieben, ohne dass der HMAC sich ändert.
+
+### Zwei Schlösser für das Audit-Log
+- **Datenbankbenutzer der App** darf nur `SELECT` und `INSERT` (Migration V8). Flyway läuft als Besitzer.
+  (Vergleich: In .NET würde man der Connection-String-Identität nur `db_datareader` und Insert-Rechte geben.)
+- **Kette** erkennt Änderungen, die trotzdem passieren (z. B. ein Admin mit direktem SQL-Zugriff).
+
+### Gleichzeitig freigeben: was passiert bei 20 Leuten?
+Alle schicken denselben `If-Match`. Der Antrag wird **zuerst** geschrieben (Versionsprüfung). Genau einer gewinnt
+(200). Alle anderen bekommen 409 oder 412. Erst der Gewinner hängt seinen Eintrag an die Kette, deshalb gibt es
+keine doppelte Nummer. Der Test `ParalleleFreigabeIT` startet 20 Threads gleichzeitig; er lief dreimal
+hintereinander grün. Die Reihenfolge „erst Antrag, dann Audit“ ist wichtig: Andersherum würde der Verlierer einen `500`
+(doppelte Nummer) statt `409` bekommen, weil der Audit-Eintrag vor der Versionsprüfung geschrieben würde.
+
+### Stolpersteine
+- Die alten Audit-Zeilen haben keinen HMAC. Die Migration markiert sie mit `vor_kette` und die Prüfung zählt sie nur.
+- `antrag` darf `audit` nicht aufrufen (`audit` kennt `antrag` schon). Lösung: ein **Ereignis** (`AntragAngelegtEvent`).
+  (Vergleich: ein Domain Event in DDD oder ein `EventEmitter` in TypeScript.)
+- Erwartete Zahlen im Tilgungsplan-Test änderten sich, weil der Zins jetzt 2,1 % statt 4 % ist. Ich habe sie
+  unabhängig in Python nachgerechnet; dieselbe Rechnung ergibt für 4 % die alten Werte (1104,10 / 23242,34).
+- Tests, die nie rot werden, beweisen nichts. Deshalb wurde der Schutz absichtlich entfernt (Rechte `UPDATE`
+  und `DELETE` vergeben, HMAC-Vergleich abgeschaltet): Danach wurden 4 Tests rot, wie erwartet.
+
+### 5 Interviewfragen
+1. **Was ist das Vier-Augen-Prinzip und wie erzwingt ihr es technisch?** Zwei Schritte, zwei Personen. Die API
+   prüft im Audit-Log anhand des Benutzernamens aus dem Token, ob dieselbe Person schon geprüft hat (403).
+2. **Warum friert ihr den Zinssatz im Antrag ein?** Damit spätere Änderungen am Programm bestehende Zusagen nicht
+   verändern; der Antrag ist ein Vertragsstand.
+3. **Was ist der Unterschied zwischen einem Hash und einem HMAC?** HMAC hat einen geheimen Schlüssel. Ohne ihn kann
+   niemand gültige Werte berechnen, ein bloßer Hash kann jeder neu bilden.
+4. **Wie erkennt ihr das Löschen des letzten Audit-Eintrags?** Die Nummerierung zeigt keine Lücke, aber der letzte
+   Eintrag passt nicht mehr zum Status des Antrags. Das ist eine Grenze: Wer Status und Einträge gemeinsam
+   zurücksetzt, fällt so nicht auf.
+5. **Wie verhindert ihr zwei gleiche laufende Nummern bei Gleichzeitigkeit?** Versionsprüfung des Antrags zuerst
+   (nur ein Gewinner schreibt weiter) und `UNIQUE (antrag_id, lfd_nr)` als zweite Sicherung.

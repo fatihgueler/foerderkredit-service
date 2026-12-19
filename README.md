@@ -42,6 +42,7 @@ flowchart TD
         tilgung["<b>tilgung</b><br/>Tilgungsplan-Rechner<br/>GET /{id}/tilgungsplan"]
         audit["<b>audit</b><br/>Audit-Log<br/>GET /{id}/historie"]
         antrag["<b>antrag</b><br/>Antrag, Status-Automat<br/>POST, GET /api/antraege"]
+        programm["<b>programm</b><br/>Förderprogramme<br/>GET /api/foerderprogramme"]
         common["<b>common</b><br/>GlobalExceptionHandler<br/>(ProblemDetail)"]
     end
 
@@ -51,15 +52,19 @@ flowchart TD
     regeln --> antrag
     tilgung --> antrag
     audit --> antrag
+    antrag --> programm
     common -.-> antrag
+    common -.-> programm
     common -.-> tilgung
     common -.-> workflow
 
-    antrag --> db[(PostgreSQL 16<br/>Flyway V1–V3)]
+    antrag --> db[(PostgreSQL 16<br/>Flyway V1–V8)]
     audit --> db
 ```
 
-Alle Abhängigkeiten zeigen in eine Richtung, zum Paket `antrag`. Es gibt keine Zyklen.
+Fast alle Abhängigkeiten zeigen in eine Richtung, zum Paket `antrag` (`antrag` selbst kennt nur `programm`).
+Dass `audit` beim Anlegen den ersten Eintrag schreibt, läuft über ein Ereignis (`AntragAngelegtEvent`),
+damit es keinen Zyklus zwischen `antrag` und `audit` gibt. Es gibt keine Zyklen.
 `common` kennt nur die Exceptions der anderen Pakete, um sie in HTTP-Antworten zu übersetzen.
 
 | Paket      | Aufgabe |
@@ -68,7 +73,8 @@ Alle Abhängigkeiten zeigen in eine Richtung, zum Paket `antrag`. Es gibt keine 
 | `regeln`   | Interface `Foerderregel` und fünf fiktive Regeln. `FoerderpruefungService` wendet alle an. |
 | `tilgung`  | `TilgungsplanRechner` (reines Java, ohne Spring) und Endpoint. |
 | `workflow` | Statuswechsel mit Prüfung gegen den Zustandsautomaten und die Förderregeln. |
-| `audit`    | Unveränderliches Audit-Log der Statuswechsel und Historie-Endpoint. |
+| `programm` | Die drei (fiktiven) Förderprogramme mit Zinssatz, Höchstbetrag und Laufzeiten, nur lesbar. |
+| `audit`    | Audit-Log als HMAC-Kette je Antrag, Historie-Endpoint und Kettenprüfung (nur `REVISOR`). |
 | `common`   | Zentrale Fehlerbehandlung: alle Fehler als RFC-9457-`ProblemDetail` mit deutscher Meldung. |
 
 ---
@@ -106,6 +112,13 @@ das Projekt bringt den Maven Wrapper (`mvnw` bzw. `mvnw.cmd`) mit.
 docker compose up -d
 ```
 
+Die Anwendung braucht einen **Schlüssel für die Audit-Kette** (mindestens 32 Zeichen). Er steht
+bewusst weder im Repository noch in der Datenbank. Ohne ihn startet sie nicht:
+
+```bash
+export AUDIT_HMAC_SCHLUESSEL=$(openssl rand -base64 48)
+```
+
 ```bash
 ./mvnw spring-boot:run
 ```
@@ -126,6 +139,22 @@ Danach:
 - Swagger-UI: <http://localhost:8080/swagger-ui.html>
 - OpenAPI-JSON: <http://localhost:8080/v3/api-docs>
 
+**Eingeschränkter Datenbankbenutzer (empfohlen):** `docker compose` legt beim ersten Start zusätzlich
+den Benutzer `foerderkredit_app` an (Demo-Passwort `foerderkredit_app_demo`, siehe
+`docker/postgres-init/`). Er darf im Audit-Log nur lesen und anhängen, Anträge nicht löschen und
+Förderprogramme nicht ändern (Migration `V8`). So startet man die Anwendung damit; Flyway migriert weiter
+als Besitzer:
+
+```bash
+DB_USER=foerderkredit_app DB_PASSWORD=foerderkredit_app_demo \
+SPRING_FLYWAY_USER=foerderkredit SPRING_FLYWAY_PASSWORD=foerderkredit \
+./mvnw spring-boot:run
+```
+
+Ohne diese Variablen läuft die Anwendung für die einfache lokale Entwicklung als Besitzer der Tabellen
+und hat diesen Schutz **nicht**. Der Benutzer wird nur bei einem *frischen* Datenbank-Volume angelegt
+(`docker compose down -v` löscht das alte).
+
 Flyway legt das Datenbankschema beim Start automatisch an. Hibernate ändert das Schema nie selbst
 (`ddl-auto=validate`). Die Verbindungsdaten lassen sich mit den Umgebungsvariablen `DB_URL`,
 `DB_USER` und `DB_PASSWORD` überschreiben. Die Datenbank stoppen: `docker compose down`.
@@ -145,6 +174,8 @@ Flyway legt das Datenbankschema beim Start automatisch an. Hibernate ändert das
 | GET  | `/api/antraege/{id}/tilgungsplan` | Tilgungsplan berechnen | alle vier Rollen |
 | POST | `/api/antraege/{id}/statuswechsel` | Status ändern (Header `If-Match` Pflicht) | je Zielstatus, siehe unten |
 | GET  | `/api/antraege/{id}/historie` | Alle Statuswechsel (Audit-Log) | alle vier Rollen |
+| GET  | `/api/antraege/{id}/audit/pruefung` | HMAC-Kette des Audit-Logs prüfen | nur `REVISOR` |
+| GET  | `/api/foerderprogramme` | Die drei fiktiven Förderprogramme | alle vier Rollen |
 
 Alles andere ist verboten („default deny“). Ein Berater sieht und ändert **nur Anträge seiner
 eigenen Hausbank**; fremde Anträge liefern **404** (nicht 403, damit man nicht erfährt, ob die ID existiert).
@@ -153,8 +184,8 @@ eigenen Hausbank**; fremde Anträge liefern **404** (nicht 403, damit man nicht 
 
 | Zielstatus | Rollen |
 |------------|--------|
-| `IN_PRUEFUNG`, `RUECKFRAGE` | `FOERDERBANK_SACHBEARBEITER` |
-| `BEWILLIGT` | `FOERDERBANK_FREIGEBER` |
+| `IN_PRUEFUNG`, `RUECKFRAGE`, `WARTET_AUF_FREIGABE` | `FOERDERBANK_SACHBEARBEITER` |
+| `BEWILLIGT` | `FOERDERBANK_FREIGEBER`, und nie die Person, die geprüft hat (Vier-Augen-Prinzip) |
 | `ABGELEHNT` | `FOERDERBANK_SACHBEARBEITER`, `FOERDERBANK_FREIGEBER` |
 | `ZURUECKGEZOGEN` | `HAUSBANK_BERATER`, `FOERDERBANK_SACHBEARBEITER` |
 | `EINGEREICHT` | niemand |
@@ -200,10 +231,15 @@ curl -i -X POST http://localhost:8080/api/antraege \
         "kreditbetrag": 100000.00,
         "laufzeitJahre": 10,
         "tilgungsfreieJahre": 1,
-        "sollzinsProzent": 4.0,
+        "foerderprogramm": "ENERGIE_SANIERUNG",
         "verwendungszweck": "Kauf einer CNC-Fräsmaschine"
       }'
 ```
+
+Den Zinssatz bestimmt das Förderprogramm (hier 2,1 %), nicht der Antragsteller: Er wird beim Anlegen in
+den Antrag **kopiert und eingefroren**. Ein mitgeschicktes Feld `sollzinsProzent` wird ignoriert.
+Die Programme listet `GET /api/foerderprogramme`. Passen Betrag oder Laufzeit nicht zum Programm,
+antwortet die API mit **422**, bei einem unbekannten Programm mit **400**.
 
 Die Antwort enthält die `id` des Antrags. Für die folgenden Beispiele in eine Variable übernehmen:
 
@@ -230,7 +266,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/antraege/$ID/ti
 ### Workflow: in Prüfung nehmen, bewilligen, Historie
 
 Dafür mit anderen Benutzern anmelden (`sachbearbeiter`, dann `freigeber`; jeweils neues `TOKEN`)
-und den aktuellen `ETag` mitschicken (hier `"0"`, nach jeder Änderung steigt er):
+und den aktuellen `ETag` mitschicken (nach jeder Änderung steigt er). Der Weg ist
+`EINGEREICHT → IN_PRUEFUNG → WARTET_AUF_FREIGABE → BEWILLIGT`, die letzten zwei Schritte machen zwei
+verschiedene Personen:
 
 ```bash
 curl -i -X POST http://localhost:8080/api/antraege/$ID/statuswechsel \
@@ -243,8 +281,20 @@ curl -i -X POST http://localhost:8080/api/antraege/$ID/statuswechsel \
 curl -i -X POST http://localhost:8080/api/antraege/$ID/statuswechsel \
   -H "Authorization: Bearer $TOKEN" -H 'If-Match: "1"' \
   -H "Content-Type: application/json" \
+  -d '{"neuerStatus": "WARTET_AUF_FREIGABE", "kommentar": "Prüfung abgeschlossen"}'
+```
+
+Danach mit dem Benutzer `freigeber` (neues `TOKEN`):
+
+```bash
+curl -i -X POST http://localhost:8080/api/antraege/$ID/statuswechsel \
+  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "2"' \
+  -H "Content-Type: application/json" \
   -d '{"neuerStatus": "BEWILLIGT", "kommentar": "Alle Regeln erfüllt"}'
 ```
+
+Der Benutzer `sachbearbeiter-freigeber` hat beide Rollen. Er kann prüfen, aber denselben Antrag
+**nicht** freigeben: Die API antwortet mit **403** („Vier-Augen-Prinzip“).
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/antraege/$ID/historie
@@ -269,14 +319,14 @@ Alle Fehler kommen als `application/problem+json`. Beispiel für einen verbotene
 
 | Status | Wann |
 |--------|------|
-| 400 | Validierungsfehler (Feld `fehler` mit einer deutschen Meldung pro Feld), ungültiges JSON, unbekannter Enum-Wert, ungültige UUID, ungültiges `If-Match` |
+| 400 | Validierungsfehler (Feld `fehler` mit einer deutschen Meldung pro Feld), ungültiges JSON, unbekannter Enum-Wert, ungültige UUID, ungültiges `If-Match`, unbekanntes Förderprogramm |
 | 401 | Kein oder ungültiges Token (falsche Signatur, falscher Aussteller, falsche Audience, abgelaufen) |
-| 403 | Angemeldet, aber die Rolle erlaubt die Aktion nicht |
+| 403 | Angemeldet, aber die Rolle erlaubt die Aktion nicht, oder Vier-Augen-Prinzip verletzt (wer geprüft hat, will freigeben) |
 | 404 | Antrag existiert nicht **oder gehört einer anderen Hausbank** |
 | 409 | Statuswechsel im Zustandsautomaten nicht erlaubt, oder jemand anderes hat den Antrag gleichzeitig geändert (Optimistic Locking) |
 | 412 | `If-Match` veraltet (jemand hat den Antrag inzwischen geändert) |
 | 428 | `If-Match` fehlt bei einem Statuswechsel |
-| 422 | Bewilligung, obwohl nicht förderfähig (Feld `nichtErfuellteRegeln`), oder kein Tilgungsplan berechenbar |
+| 422 | Betrag oder Laufzeit passen nicht zum Förderprogramm (Feld `verstoesse`), Bewilligung, obwohl nicht förderfähig (Feld `nichtErfuellteRegeln`), oder kein Tilgungsplan berechenbar |
 
 ---
 
@@ -297,6 +347,8 @@ Integrationstests (`*IT`, Failsafe) aus.
 | **Integrationstests** | `@SpringBootTest`, Testcontainers (PostgreSQL 16) | `AntragLebenszyklusIT`: anlegen → prüfen → bewilligen → Historie hat 2 Einträge; Rollback bei 422. `GleichzeitigeAenderungIT`: zweiter gleichzeitiger Statuswechsel scheitert, nichts wird überschrieben. `AntragRepositoryIT`: Flyway-Schema passt zu den Entities |
 
 | **Sicherheitstests** | `@WebMvcTest` mit echter Security-Kette, `@SpringBootTest` | `ZugriffsrechteIT`: **jede Rolle an jedem schreibenden Endpunkt** (verbotene Kombinationen liefern 403 und ändern nichts), 401 ohne Token, unbekannte Pfade und Methoden sind verboten, Sicherheits-Header. `JwtValidierungTest`: gefälschte Signatur, manipulierter Inhalt, falscher Aussteller, falsche Audience, abgelaufen und `alg=none` werden abgelehnt (mit echt signierten Test-Tokens). `JwtZuBenutzerKonverterTest`, `EntityTagTest`, `StatuswechselBerechtigungTest`. `KeycloakAnmeldungIT`: startet einen **echten Keycloak 26.6** mit dem Realm aus `keycloak/`, holt echte Tokens aller Demo-Rollen und prüft Mandantentrennung, Rollen und eine gefälschte Signatur (dauert ca. 1 Minute) |
+
+| **Bankprozess und Audit** | `@SpringBootTest`, Testcontainers | `ParalleleFreigabeIT`: **20 gleichzeitige Freigaben ergeben genau eine Bewilligung** (alle anderen 409/412, genau ein `BEWILLIGT`-Eintrag, Kette gültig). `AuditKetteIT`: der App-Benutzer darf Audit-Einträge nicht ändern oder löschen (`permission denied`); **per SQL geänderte, gelöschte, eingeschobene oder abgeschnittene Einträge erkennt die Kettenprüfung**. `AuditMigrationIT`: Altbestand wird nummeriert und als „vor der Kette“ markiert. `AuditHmacTest`, `AuditKettenPrueferTest`, Vier-Augen-Tests in Service und Lebenszyklus |
 
 Die erwarteten Werte im Tilgungsplan-Test stammen **nicht** aus dem getesteten Code. Der Rechenweg
 steht als Kommentar im Test, und die Werte wurden zusätzlich unabhängig nachgerechnet.
@@ -342,7 +394,10 @@ stateDiagram-v2
     EINGEREICHT --> IN_PRUEFUNG
     IN_PRUEFUNG --> RUECKFRAGE
     RUECKFRAGE --> IN_PRUEFUNG
-    IN_PRUEFUNG --> BEWILLIGT : nur wenn förderfähig
+    IN_PRUEFUNG --> WARTET_AUF_FREIGABE
+    WARTET_AUF_FREIGABE --> BEWILLIGT : andere Person als der Prüfer, nur wenn förderfähig
+    WARTET_AUF_FREIGABE --> ABGELEHNT
+    WARTET_AUF_FREIGABE --> ZURUECKGEZOGEN
     IN_PRUEFUNG --> ABGELEHNT
     EINGEREICHT --> ZURUECKGEZOGEN
     IN_PRUEFUNG --> ZURUECKGEZOGEN
@@ -355,15 +410,41 @@ stateDiagram-v2
 Die erlaubten Übergänge stehen an **einer einzigen Stelle**: `AntragStatus.erlaubteFolgestatus()`.
 Der `switch` darin hat keinen `default`-Zweig, sodass der Compiler bei einem neuen Status meldet,
 dass dessen Übergänge noch fehlen. Ein verbotener Übergang ergibt **409 Conflict**.
-`BEWILLIGT` ist zusätzlich nur erlaubt, wenn die Förderprüfung im selben Moment
-`foerderfaehig = true` ergibt, sonst **422**.
+`BEWILLIGT` ist nur aus `WARTET_AUF_FREIGABE` erlaubt, und zusätzlich nur, wenn die Förderprüfung im
+selben Moment `foerderfaehig = true` ergibt, sonst **422**.
+
+**Vier-Augen-Prinzip:** Prüfen (`IN_PRUEFUNG`, `RUECKFRAGE`, `WARTET_AUF_FREIGABE`) und Freigeben
+(`BEWILLIGT`) sind getrennte Schritte. Wer einen dieser Prüfschritte für den Antrag gemacht hat, darf nicht
+freigeben, auch nicht mit zusätzlicher Freigeber-Rolle (403). Die Anwendung liest das aus dem Audit-Log,
+also aus den Benutzernamen im Token.
 
 Statuswechsel und Audit-Eintrag laufen in **derselben Transaktion**. `AuditService.protokolliere`
 ist mit `Propagation.MANDATORY` markiert und lässt sich gar nicht außerhalb einer laufenden
 Transaktion aufrufen. Schlägt etwas fehl, wird beides zurückgerollt.
 
-Das Audit-Log ist **nur zum Anhängen** gedacht: Die Entity ist `@Immutable` und hat keine Setter, und
-das Repository erweitert nur `Repository` (nicht `JpaRepository`), sodass es keine `delete`-Methode gibt.
+### Audit-Kette
+
+Das Audit-Log ist **nur zum Anhängen** gedacht, in drei Schichten:
+
+1. **Code:** Die Entity ist `@Immutable` und hat keine Setter, das Repository erweitert nur
+   `Repository` (nicht `JpaRepository`), es gibt keine `delete`-Methode.
+2. **Datenbank:** Der Datenbankbenutzer der Anwendung (`foerderkredit_app`) hat auf `audit_eintrag` nur
+   `SELECT` und `INSERT` (Migration `V8`). Flyway läuft als anderer Benutzer.
+3. **Kette:** Jeder Eintrag hat eine laufende Nummer je Antrag (`UNIQUE (antrag_id, lfd_nr)`) und einen
+   **HMAC-SHA-256** über alle seine Felder **und den HMAC des Vorgängers**. Der Schlüssel steht in der
+   Konfiguration (`AUDIT_HMAC_SCHLUESSEL`), nicht in der Datenbank. Wer nur die Datenbank verändern kann,
+   kann keine passenden HMACs berechnen.
+
+`GET /api/antraege/{id}/audit/pruefung` (nur `REVISOR`) rechnet die Kette neu und meldet die erste
+Abweichung. Erkannt werden: geänderte Felder, gelöschte oder eingeschobene Einträge, vertauschte Reihenfolge
+und fehlende Einträge am Ende (der letzte Eintrag muss zum Status des Antrags passen). Auch das **Anlegen**
+eines Antrags steht jetzt als erster Eintrag in der Kette.
+
+Einträge **vor Einführung der Kette** (aus der Zeit vor M9) haben keinen HMAC. Die Migration nummeriert sie
+und markiert sie mit `vor_kette = true`; sie sind nicht manipulationsgeschützt, und die Prüfung zählt sie nur.
+
+Grenzen: Wer den HMAC-Schlüssel **und** die Datenbank kontrolliert, kann die Kette neu berechnen. Die Markierung
+„vor der Kette“ ist nicht selbst signiert und wird nur auf Plausibilität geprüft. Eine Schlüsselrotation gibt es nicht.
 
 ### Gleichzeitige Änderungen (Optimistic Locking)
 
@@ -372,7 +453,9 @@ das Repository erweitert nur `Repository` (nicht `JpaRepository`), sodass es kei
 (Flyway V3), die Entity ein Feld mit `@Version`. Hibernate schreibt jede Änderung als
 `UPDATE ... SET version = alt + 1 WHERE id = ? AND version = alt`. Hat inzwischen jemand anderes
 committet, trifft das UPDATE keine Zeile: Die zweite Transaktion wird komplett zurückgerollt
-(auch ihr Audit-Eintrag), und der Client bekommt **409 „Gleichzeitige Änderung“**.
+(auch ihr Audit-Eintrag), und der Client bekommt **409 „Gleichzeitige Änderung“**. Der Antrag wird dabei
+**vor** dem Audit-Eintrag geschrieben: Wer die Versionsprüfung gewinnt, hält die Zeile bis zum Commit, und nur
+er hängt an die Kette an. So vergeben nie zwei Transaktionen dieselbe laufende Nummer.
 `GleichzeitigeAenderungIT` spielt genau diesen Fall gegen PostgreSQL nach.
 
 Optimistisch heißt: Es wird nichts gesperrt, Konflikte werden erst beim Speichern erkannt. Das passt,
@@ -468,13 +551,19 @@ Dies ist ein **Lern- und Portfolio-Projekt**. Es ist nicht für den Betrieb in e
 erhebt keinen Anspruch auf aufsichtsrechtliche Konformität. Alle Programme, Personen und Banken sind
 frei erfunden.
 
-Stand nach Meilenstein M8 (Sicherheit) fehlen noch:
+Stand nach Meilenstein M9 (Bankprozess) fehlen noch:
 
-- **Audit-Log nur im Java-Code unveränderlich:** Die Datenbank selbst verhindert Änderungen noch nicht,
-  und es gibt keine Prüfkette. Das Anlegen eines Antrags wird nicht protokolliert (geplant M9).
-- **Sollzins vom Antragsteller:** Er wird im Request mitgeschickt, statt aus einem Förderprogramm zu kommen (M9).
-- **Kein Vier-Augen-Prinzip:** Wer geprüft hat, darf derzeit auch bewilligen (`sachbearbeiter-freigeber`
-  hat beide Rollen). Der Zwischenstatus „wartet auf Freigabe“ fehlt noch (M9).
+- **Im Standardlauf kein Datenbank-Schutz für das Audit-Log:** Nur wer die Anwendung mit dem Benutzer
+  `foerderkredit_app` startet (siehe „Starten“), bekommt die Rechtebeschränkung. Der Standardlauf nutzt aus
+  Bequemlichkeit den Besitzer der Tabellen. Die Kettenprüfung gilt in beiden Fällen.
+- **Audit-Kette: Schlüssel im selben Betrieb:** Der HMAC-Schlüssel liegt als Umgebungsvariable beim Betreiber der
+  Anwendung. Wer ihn kennt, kann Ketten fälschen. Keine Schlüsselrotation, kein externer Zeitstempel.
+- **Altbestand ohne Schutz:** Audit-Einträge von vor M9 haben keinen HMAC (`vor_kette`).
+- **Vier-Augen nur über Benutzernamen:** Zwei Konten derselben realen Person würden es umgehen. Das lässt
+  sich fachlich nur über die Benutzerverwaltung lösen.
+- **Förderprogramme nur per Migration änderbar:** Es gibt keine Verwaltungsoberfläche. Die Programmgrenzen
+  (Höchstbetrag, Laufzeit) prüft die Anlage mit 422; die fünf allgemeinen Förderregeln gelten zusätzlich.
+- **Status `AUSGEZAHLT` fehlt noch** (kommt mit der Auszahlung in M10).
 - **Kein Rate Limiting, keine Größenbegrenzung, kein CORS:** kommt in M10 bzw. mit dem Frontend (M11).
 - **IBAN und Auszahlung fehlen noch** (M10).
 - **Keycloak nur im Dev-Modus:** `start-dev`, H2-Datenbank, Demo-Passwörter, HTTP statt HTTPS. Für
