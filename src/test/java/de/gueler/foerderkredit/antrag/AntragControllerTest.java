@@ -50,7 +50,7 @@ class AntragControllerTest {
               "kreditbetrag": 100000.00,
               "laufzeitJahre": 10,
               "tilgungsfreieJahre": 1,
-              "sollzinsProzent": 4.0,
+              "foerderprogramm": "ENERGIE_SANIERUNG",
               "verwendungszweck": "Kauf einer CNC-Fräsmaschine"
             }
             """;
@@ -205,7 +205,7 @@ class AntragControllerTest {
         Instant jetzt = Instant.parse("2026-11-01T10:00:00Z");
         return new AntragResponse(id, "hausbank-nord", "Muster Tischlerei GmbH", Rechtsform.GMBH, Branche.HANDWERK,
                 Bundesland.NIEDERSACHSEN, 25, new BigDecimal("3500000.00"), new BigDecimal("100000.00"),
-                10, 1, new BigDecimal("4.000"), "Kauf einer CNC-Fräsmaschine", AntragStatus.EINGEREICHT,
+                10, 1, "ENERGIE_SANIERUNG", new BigDecimal("2.100"), "Kauf einer CNC-Fräsmaschine", AntragStatus.EINGEREICHT,
                 jetzt, jetzt, 4L);
     }
 }

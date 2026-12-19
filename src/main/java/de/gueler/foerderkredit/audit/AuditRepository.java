@@ -1,6 +1,9 @@
 package de.gueler.foerderkredit.audit;
 
+import de.gueler.foerderkredit.antrag.AntragStatus;
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
 
@@ -14,5 +17,10 @@ public interface AuditRepository extends Repository<AuditEintrag, UUID> {
 
     AuditEintrag save(AuditEintrag eintrag);
 
-    List<AuditEintrag> findByAntragIdOrderByZeitpunktAsc(UUID antragId);
+    List<AuditEintrag> findByAntragIdOrderByLfdNrAsc(UUID antragId);
+
+    Optional<AuditEintrag> findFirstByAntragIdOrderByLfdNrDesc(UUID antragId);
+
+    boolean existsByAntragIdAndBearbeiterAndNachStatusIn(UUID antragId, String bearbeiter,
+                                                         Collection<AntragStatus> nachStatus);
 }

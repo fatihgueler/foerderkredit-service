@@ -1,7 +1,5 @@
 package de.gueler.foerderkredit.antrag;
 
-import jakarta.validation.constraints.DecimalMax;
-import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -64,12 +62,11 @@ public record AntragAnlegenRequest(
         @Max(value = 50, message = "Die tilgungsfreien Jahre dürfen höchstens 50 betragen.")
         Integer tilgungsfreieJahre,
 
-        @NotNull(message = "Bitte den Sollzins in Prozent angeben.")
-        @DecimalMin(value = "0.000", message = "Der Sollzins darf nicht negativ sein.")
-        @DecimalMax(value = "20.000", message = "Der Sollzins darf höchstens 20 % betragen.")
-        @Digits(integer = 2, fraction = 3,
-                message = "Der Sollzins darf höchstens 3 Nachkommastellen haben.")
-        BigDecimal sollzinsProzent,
+        // Der Zinssatz kommt aus dem Förderprogramm und wird beim Anlegen eingefroren. Ein Feld
+        // "sollzinsProzent" im Request wird ignoriert (der Antragsteller kann den Zins nicht bestimmen).
+        @NotBlank(message = "Bitte das Förderprogramm angeben (siehe GET /api/foerderprogramme).")
+        @Size(max = 40, message = "Der Code des Förderprogramms darf höchstens 40 Zeichen lang sein.")
+        String foerderprogramm,
 
         @NotBlank(message = "Bitte den Verwendungszweck angeben.")
         @Size(max = 500, message = "Der Verwendungszweck darf höchstens 500 Zeichen lang sein.")

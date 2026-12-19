@@ -12,6 +12,8 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import de.gueler.foerderkredit.programm.ProgrammGrenzeVerletztException;
+import de.gueler.foerderkredit.programm.UnbekanntesFoerderprogrammException;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.core.PropertyReferenceException;
@@ -149,6 +151,23 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "Der Antrag wurde zwischenzeitlich von jemand anderem geändert. "
                         + "Bitte den Antrag neu laden und den Statuswechsel erneut versuchen.");
         problem.setTitle("Gleichzeitige Änderung");
+        return problem;
+    }
+
+    /** 400: Der Programm-Code im Request existiert nicht. */
+    @ExceptionHandler(UnbekanntesFoerderprogrammException.class)
+    public ProblemDetail behandleUnbekanntesProgramm(UnbekanntesFoerderprogrammException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Unbekanntes Förderprogramm");
+        return problem;
+    }
+
+    /** 422: Betrag oder Laufzeit passen nicht zu den Grenzen des gewählten Programms. */
+    @ExceptionHandler(ProgrammGrenzeVerletztException.class)
+    public ProblemDetail behandleProgrammGrenze(ProgrammGrenzeVerletztException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Antrag passt nicht zum Förderprogramm");
+        problem.setProperty("verstoesse", ex.getVerstoesse());
         return problem;
     }
 

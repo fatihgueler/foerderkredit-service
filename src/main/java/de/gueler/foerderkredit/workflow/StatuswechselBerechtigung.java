@@ -21,6 +21,7 @@ public final class StatuswechselBerechtigung {
     static {
         ERLAUBTE_ROLLEN.put(AntragStatus.IN_PRUEFUNG, Set.of(Rolle.FOERDERBANK_SACHBEARBEITER));
         ERLAUBTE_ROLLEN.put(AntragStatus.RUECKFRAGE, Set.of(Rolle.FOERDERBANK_SACHBEARBEITER));
+        ERLAUBTE_ROLLEN.put(AntragStatus.WARTET_AUF_FREIGABE, Set.of(Rolle.FOERDERBANK_SACHBEARBEITER));
         ERLAUBTE_ROLLEN.put(AntragStatus.ABGELEHNT,
                 Set.of(Rolle.FOERDERBANK_SACHBEARBEITER, Rolle.FOERDERBANK_FREIGEBER));
         ERLAUBTE_ROLLEN.put(AntragStatus.BEWILLIGT, Set.of(Rolle.FOERDERBANK_FREIGEBER));

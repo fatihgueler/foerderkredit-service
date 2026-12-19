@@ -9,7 +9,8 @@ Korrektheit und Nachvollziehbarkeit gehen vor Feature-Menge.
 
 - Java 21, Spring Boot 4.x, Maven Wrapper (`./mvnw`), PostgreSQL 16, Flyway, springdoc,
   Testcontainers, GitHub Actions, Spring Modulith (Modulgrenzen-Test)
-- Paket `de.gueler.foerderkredit` mit `antrag`, `regeln`, `tilgung`, `workflow`, `audit`, `common`
+- Paket `de.gueler.foerderkredit` mit `antrag`, `programm`, `regeln`, `tilgung`, `workflow`, `audit`, `sicherheit`, `common`
+- Die Anwendung braucht `AUDIT_HMAC_SCHLUESSEL` (>= 32 Zeichen, nie einchecken); Tests haben einen eigenen Testschlüssel
 - Bauen und testen: `./mvnw verify` (Unit-Tests `*Test`, Integrationstests `*IT` mit Docker)
 
 ## Stil (beibehalten)
@@ -47,7 +48,7 @@ Korrektheit und Nachvollziehbarkeit gehen vor Feature-Menge.
 - `LERNNOTIZEN.md`: im bestehenden Aufbau fortsetzen, sehr einfach erklärt, mit Vergleich zu
   C#/.NET oder TypeScript.
 
-## Sicherheitsziele (M8 umgesetzt: Rollen, Keycloak/Resource Server, Standard "alles verboten", Bearbeiter aus Token, Mandantentrennung, ETag/If-Match; M9/M10 offen: Rest)
+## Sicherheitsziele (umgesetzt in M8: Rollen, Keycloak/Resource Server, Standard "alles verboten", Bearbeiter aus Token, Mandantentrennung, ETag/If-Match; in M9: Vier-Augen-Prinzip, Audit-Kette mit HMAC; offen für M10: Rest)
 
 Rollen `HAUSBANK_BERATER`, `FOERDERBANK_SACHBEARBEITER`, `FOERDERBANK_FREIGEBER`, `REVISOR`;
 OAuth2 Resource Server (Keycloak); Standard "alles verboten"; Bearbeiter nur aus dem Token;

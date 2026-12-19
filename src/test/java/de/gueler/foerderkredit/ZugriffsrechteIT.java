@@ -58,7 +58,7 @@ class ZugriffsrechteIT {
             {"antragstellerName": "Muster Tischlerei GmbH", "rechtsform": "GMBH", "branche": "HANDWERK",
              "bundesland": "NIEDERSACHSEN", "mitarbeiterAnzahl": 25, "jahresumsatz": 3500000.00,
              "kreditbetrag": 100000.00, "laufzeitJahre": 10, "tilgungsfreieJahre": 1,
-             "sollzinsProzent": 4.0, "verwendungszweck": "Kauf einer CNC-Fräsmaschine"}
+             "foerderprogramm": "ENERGIE_SANIERUNG", "verwendungszweck": "Kauf einer CNC-Fräsmaschine"}
             """;
 
     /** Name der Rolle im Test -> Anmeldung. */
@@ -106,12 +106,15 @@ class ZugriffsrechteIT {
     @CsvSource({
             // Berater darf nur zurückziehen.
             "BERATER, IN_PRUEFUNG", "BERATER, RUECKFRAGE", "BERATER, ABGELEHNT", "BERATER, BEWILLIGT",
+            "BERATER, WARTET_AUF_FREIGABE",
             // Sachbearbeiter darf nicht bewilligen.
             "SACHBEARBEITER, BEWILLIGT",
             // Freigeber darf nicht prüfen, nachfragen oder zurückziehen.
             "FREIGEBER, IN_PRUEFUNG", "FREIGEBER, RUECKFRAGE", "FREIGEBER, ZURUECKGEZOGEN",
+            "FREIGEBER, WARTET_AUF_FREIGABE",
             // Revisor darf gar nichts ändern.
             "REVISOR, IN_PRUEFUNG", "REVISOR, RUECKFRAGE", "REVISOR, ABGELEHNT", "REVISOR, BEWILLIGT",
+            "REVISOR, WARTET_AUF_FREIGABE",
             "REVISOR, ZURUECKGEZOGEN", "REVISOR, EINGEREICHT",
             // Niemand kann nach EINGEREICHT wechseln.
             "BERATER, EINGEREICHT", "SACHBEARBEITER, EINGEREICHT", "FREIGEBER, EINGEREICHT"})
@@ -173,8 +176,36 @@ class ZugriffsrechteIT {
         mockMvc.perform(post("/api/antraege/{id}/pruefung", id).with(authentication(anmeldung))).andExpect(status().isOk());
     }
 
+    @ParameterizedTest(name = "{0} darf die Förderprogramme lesen, aber nicht ändern")
+    @ValueSource(strings = {"BERATER", "SACHBEARBEITER", "FREIGEBER", "REVISOR"})
+    void foerderprogrammeSindLesbarAberNichtAenderbar(String rolle) throws Exception {
+        BenutzerAuthentication anmeldung = ROLLEN.get(rolle).get();
+
+        mockMvc.perform(get("/api/foerderprogramme").with(authentication(anmeldung))).andExpect(status().isOk());
+        mockMvc.perform(post("/api/foerderprogramme").with(authentication(anmeldung))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/foerderprogramme").with(authentication(anmeldung)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void kettenpruefungDarfNurDerRevisor() throws Exception {
+        String id = legeAntragAn();
+
+        mockMvc.perform(get("/api/antraege/{id}/audit/pruefung", id).with(authentication(TestBenutzer.revisor())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gueltig").value(true));
+        for (String rolle : new String[] {"BERATER", "SACHBEARBEITER", "FREIGEBER", "SACHBEARBEITER_UND_FREIGEBER"}) {
+            mockMvc.perform(get("/api/antraege/{id}/audit/pruefung", id)
+                            .with(authentication(ROLLEN.get(rolle).get())))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/antraege/{id}/audit/pruefung", id)).andExpect(status().isUnauthorized());
+    }
+
     @ParameterizedTest(name = "GET {0} ohne Anmeldung: 401")
-    @ValueSource(strings = {"/api/antraege", "/api/antraege/00000000-0000-0000-0000-000000000001",
+    @ValueSource(strings = {"/api/antraege", "/api/foerderprogramme", "/api/antraege/00000000-0000-0000-0000-000000000001",
             "/api/antraege/00000000-0000-0000-0000-000000000001/historie",
             "/api/antraege/00000000-0000-0000-0000-000000000001/tilgungsplan"})
     void lesenOhneAnmeldungLiefert401(String pfad) throws Exception {
@@ -248,6 +279,7 @@ class ZugriffsrechteIT {
         assertThat((String) JsonPath.read(antwort, "$.status")).isEqualTo("EINGEREICHT");
         assertThat((Integer) JsonPath.read(antwort, "$.version")).isZero();
         mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(TestBenutzer.revisor())))
-                .andExpect(jsonPath("$.length()").value(0));
+                // Genau der Eintrag "Antrag angelegt" (seit M9); jeder weitere wäre eine unerlaubte Änderung.
+                .andExpect(jsonPath("$.length()").value(1));
     }
 }

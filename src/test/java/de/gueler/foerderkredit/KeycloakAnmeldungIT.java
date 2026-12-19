@@ -84,7 +84,7 @@ class KeycloakAnmeldungIT {
               "kreditbetrag": 100000.00,
               "laufzeitJahre": 10,
               "tilgungsfreieJahre": 1,
-              "sollzinsProzent": 4.0,
+              "foerderprogramm": "ENERGIE_SANIERUNG",
               "verwendungszweck": "Kauf einer CNC-Fräsmaschine"
             }
             """;
@@ -178,6 +178,26 @@ class KeycloakAnmeldungIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"neuerStatus\":\"BEWILLIGT\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void vierAugenPrinzipGiltMitEchtenTokens() throws Exception {
+        String id = legeAntragAn("berater-nord");
+        statuswechsel(id, "sachbearbeiter-freigeber", "0", "IN_PRUEFUNG").andExpect(status().isOk());
+        statuswechsel(id, "sachbearbeiter-freigeber", "1", "WARTET_AUF_FREIGABE").andExpect(status().isOk());
+
+        // Derselbe Benutzer hat beide Rollen, hat aber geprüft: darf nicht freigeben.
+        statuswechsel(id, "sachbearbeiter-freigeber", "2", "BEWILLIGT").andExpect(status().isForbidden());
+        statuswechsel(id, "freigeber", "2", "BEWILLIGT").andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions statuswechsel(
+            String id, String benutzer, String version, String neuerStatus) throws Exception {
+        return mockMvc.perform(post("/api/antraege/" + id + "/statuswechsel")
+                .header("Authorization", bearer(benutzer))
+                .header("If-Match", "\"" + version + "\"")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"neuerStatus\":\"" + neuerStatus + "\"}"));
     }
 
     @Test

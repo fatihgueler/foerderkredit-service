@@ -23,6 +23,6 @@ class ModulgrenzenTest {
     @Test
     void erkenntAlleFachlichenModule() {
         assertThat(module.stream().map(modul -> modul.getIdentifier().toString()))
-                .containsExactlyInAnyOrder("antrag", "audit", "common", "regeln", "sicherheit", "tilgung", "workflow");
+                .containsExactlyInAnyOrder("antrag", "audit", "common", "programm", "regeln", "sicherheit", "tilgung", "workflow");
     }
 }
