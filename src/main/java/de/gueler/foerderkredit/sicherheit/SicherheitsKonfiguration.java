@@ -94,9 +94,26 @@ public class SicherheitsKonfiguration {
         return http.build();
     }
 
+    /** Erlaubt Aufrufe aus dem Browser nur von den genannten Herkünften, mit genau den nötigen Headern. */
+    static org.springframework.web.cors.CorsConfigurationSource corsQuelle(java.util.List<String> origins) {
+        org.springframework.web.cors.CorsConfiguration konfig = new org.springframework.web.cors.CorsConfiguration();
+        konfig.setAllowedOrigins(origins);
+        konfig.setAllowedMethods(java.util.List.of("GET", "POST", "OPTIONS"));
+        konfig.setAllowedHeaders(java.util.List.of("Authorization", "Content-Type", "If-Match", "Idempotency-Key"));
+        // Ohne diese Freigabe kann JavaScript im Browser diese Antwort-Header nicht lesen.
+        konfig.setExposedHeaders(java.util.List.of("ETag", "Location", "Retry-After", "Idempotency-Replayed"));
+        konfig.setAllowCredentials(false); // Tokens kommen im Authorization-Header, nie als Cookie
+        konfig.setMaxAge(java.time.Duration.ofMinutes(10));
+        org.springframework.web.cors.UrlBasedCorsConfigurationSource quelle =
+                new org.springframework.web.cors.UrlBasedCorsConfigurationSource();
+        quelle.registerCorsConfiguration("/api/**", konfig);
+        return quelle;
+    }
+
     @Bean
     @Order(1)
     SecurityFilterChain apiKette(HttpSecurity http, ProblemFehlerAntworten fehlerAntworten,
+                                 SicherheitsEinstellungen sicherheit,
                                  ObjectProvider<RateLimitService> rateLimitService,
                                  ObjectProvider<BegrenzungsEinstellungen> begrenzung,
                                  JsonMapper jsonMapper) throws Exception {
@@ -105,6 +122,9 @@ public class SicherheitsKonfiguration {
         rateLimitService.ifAvailable(service -> http.addFilterAfter(
                 new RateLimitFilter(service, begrenzung.getObject(), jsonMapper), BearerTokenAuthenticationFilter.class));
         http
+                // CORS: nur die konfigurierten Herkünfte; die Preflight-Anfrage (OPTIONS) beantwortet dieser Filter
+                // VOR der Anmeldung, weil Browser sie ohne Token senden.
+                .cors(cors -> cors.configurationSource(corsQuelle(sicherheit.corsOrigins())))
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(sitzung -> sitzung.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .headers(kopf -> kopf

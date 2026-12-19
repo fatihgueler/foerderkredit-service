@@ -8,7 +8,7 @@ Korrektheit und Nachvollziehbarkeit gehen vor Feature-Menge.
 ## Technik-Stand
 
 - Java 21, Spring Boot 4.x, Maven Wrapper (`./mvnw`), PostgreSQL 16, Flyway, springdoc,
-  Testcontainers, GitHub Actions, Spring Modulith (Modulgrenzen-Test)
+  Testcontainers, GitHub Actions, Spring Modulith (Modulgrenzen-Test); Frontend in `frontend/` (React, TypeScript, Vite, Tailwind, shadcn/ui, Vitest, Playwright)
 - Paket `de.gueler.foerderkredit` mit `antrag`, `programm`, `regeln`, `tilgung`, `workflow`, `audit`, `sicherheit`, `iban`, `idempotenz`, `auszahlung`, `begrenzung`, `common`
 - Die Anwendung braucht `AUDIT_HMAC_SCHLUESSEL` (>= 32 Zeichen) und `IBAN_SCHLUESSEL_1` (32 Byte, Base64), beide nie einchecken; Tests haben einen eigenen Testschlüssel
 - Bauen und testen: `./mvnw verify` (Unit-Tests `*Test`, Integrationstests `*IT` mit Docker)
@@ -48,7 +48,7 @@ Korrektheit und Nachvollziehbarkeit gehen vor Feature-Menge.
 - `LERNNOTIZEN.md`: im bestehenden Aufbau fortsetzen, sehr einfach erklärt, mit Vergleich zu
   C#/.NET oder TypeScript.
 
-## Sicherheitsziele (umgesetzt in M8: Rollen, Keycloak/Resource Server, Standard "alles verboten", Bearbeiter aus Token, Mandantentrennung, ETag/If-Match; in M9: Vier-Augen-Prinzip, Audit-Kette mit HMAC; in M10: IBAN verschlüsselt, Idempotency-Key, Outbox, Rate Limiting, Größenlimits)
+## Sicherheitsziele (umgesetzt in M11: CORS nur für konfigurierte Herkünfte, Frontend mit PKCE; in M8: Rollen, Keycloak/Resource Server, Standard "alles verboten", Bearbeiter aus Token, Mandantentrennung, ETag/If-Match; in M9: Vier-Augen-Prinzip, Audit-Kette mit HMAC; in M10: IBAN verschlüsselt, Idempotency-Key, Outbox, Rate Limiting, Größenlimits)
 
 Rollen `HAUSBANK_BERATER`, `FOERDERBANK_SACHBEARBEITER`, `FOERDERBANK_FREIGEBER`, `REVISOR`;
 OAuth2 Resource Server (Keycloak); Standard "alles verboten"; Bearbeiter nur aus dem Token;

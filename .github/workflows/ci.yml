@@ -35,3 +35,36 @@ jobs:
           name: sbom-cyclonedx
           path: target/classes/META-INF/sbom/application.cdx.json
           if-no-files-found: error
+
+  # Das Frontend wird getrennt gebaut. Der Playwright-Test (frontend/e2e) braucht Keycloak, Backend und
+  # Datenbank und läuft deshalb nur lokal, nicht hier.
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v5
+
+      - name: Node 22 einrichten
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Abhängigkeiten installieren
+        run: npm ci
+
+      - name: Typen prüfen
+        run: npm run typecheck
+
+      - name: Unit-Tests
+        run: npm test
+
+      - name: Bauen
+        run: npm run build
+
+      - name: Bekannte Schwachstellen prüfen
+        run: npm audit --omit=dev --audit-level=high

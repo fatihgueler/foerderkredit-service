@@ -636,3 +636,46 @@ Bei Fehlern wartet der Worker 10 s, 20 s, 40 s, 80 s (Backoff) und gibt nach 5 V
    zu verschiedenen Chiffraten; mit demselben Schlüssel darf er nie doppelt vorkommen.
 5. **Warum liegen die Rate-Limit-Zähler in der Datenbank und nicht im Speicher?** Bei mehreren Instanzen gälte sonst das Limit je
    Instanz; mit gemeinsamer Datenbank gilt es für alle. Preis: ein Schreibzugriff pro Anfrage; Alternative wäre Redis oder ein Proxy-Limit.
+
+## M11 – Frontend: React, Anmeldung mit PKCE, CORS
+
+### Was gebaut wurde
+Eine Oberfläche in `frontend/` (React + TypeScript + Vite). Sie ruft dieselbe REST-API auf wie `curl`, nur mit einem Token aus
+einer echten Anmeldung bei Keycloak. Im Backend kam nur CORS dazu.
+
+### Vergleich zu dem, was du kennst
+- **React-Komponenten** sind Funktionen, die HTML (JSX) zurückgeben. Wie Razor Components in Blazor, nur ohne `@code`-Block: Zustand steckt in `useState`.
+- **`useLaden`** (eigener Hook) ist wie ein kleiner `HttpClient`-Wrapper mit Ladezustand und Fehler, den jede Seite wiederverwendet.
+- **TypeScript-Typen** (`typen.ts`) spiegeln die Java-Records. Zur Laufzeit prüft TypeScript nichts: kommt anderes JSON, merkt man es erst beim Zugriff.
+- **Vite** ist der Dev-Server und Bündler (wie `dotnet watch` plus Build in einem). **Vitest** ist das xUnit, **Playwright** steuert einen echten Browser (wie Selenium, aber stabiler).
+
+### PKCE einfach erklärt
+Ein Browser-Programm kann kein Geheimnis verstecken, jeder kann den Code lesen. Darum:
+1. Der Browser erfindet pro Anmeldung ein Zufallswort (`code_verifier`) und schickt nur dessen SHA-256-Hash (`code_challenge`) zu Keycloak.
+2. Nach dem Login kommt der Browser mit einem kurzlebigen `code` zurück.
+3. Beim Eintauschen des Codes gegen das Token muss er das Zufallswort selbst zeigen. Keycloak hasht es und vergleicht.
+Wer den Code unterwegs abfängt, kennt das Zufallswort nicht und kann nichts damit anfangen. Zusätzlich prüft der `state`, dass die Antwort zu *unserer* Anfrage gehört.
+Ich habe PKCE selbst geschrieben (`pkce.ts`, `auth.ts`), damit ich jede Zeile erklären kann; der Test nutzt den Testvektor aus RFC 7636.
+
+### CORS einfach erklärt
+Der Browser lässt eine Seite von `localhost:5173` nicht einfach die API auf `localhost:8080` lesen (Same-Origin-Policy). Das Backend muss
+mit Headern sagen, welche Herkunft erlaubt ist. Vor Aufrufen mit `Authorization` fragt der Browser zuerst per `OPTIONS` (Preflight), und
+der trägt kein Token, darum muss er ohne Anmeldung beantwortet werden. Wichtig: CORS schützt den *Browser des Benutzers*, es ist
+**keine** Zugriffskontrolle. `curl` ignoriert es. Deshalb erlauben wir nur bekannte Herkünfte und kein `*`.
+
+### Stolpersteine
+- **Token nur im Speicher:** Nach dem Neuladen ist es weg. Keycloak kennt die Sitzung noch und meldet sofort wieder an, aber der Benutzer
+  landete dabei immer auf `/`. Fix: Zielpfad vor der Weiterleitung in `sessionStorage` merken, danach wiederherstellen (nur Pfade, die mit
+  einem einzelnen `/` beginnen, sonst wäre es eine offene Weiterleitung).
+- **Fachregeln im Test:** Der erste Playwright-Lauf scheiterte zweimal an *echten* Regeln des Backends (Laufzeit passt nicht zum Programm, Standort
+  nur Niedersachsen). Das Backend hat richtig geantwortet; der Test brauchte gültige Daten.
+- **Header-Liste im CORS-Test:** Spring liefert `authorization, if-match, …` klein geschrieben mit Leerzeichen; der Test vergleicht jetzt so.
+- **`shadcn` installierte ein falsches Paket (`cn`):** Importe auf `@/lib/utils` umgestellt, Paket wieder entfernt.
+- **Umlaute im Token:** Ein JWT ist UTF-8; `atob` allein liefert Bytes. Darum wird erst in UTF-8 dekodiert (Test mit „jörg“).
+
+### 5 Interviewfragen
+1. **Warum Authorization Code mit PKCE und nicht der Passwort-Flow?** Die Anwendung sieht das Passwort nie; PKCE ersetzt das fehlende Client-Geheimnis eines Browser-Programms.
+2. **Was ist der Unterschied zwischen CORS und Zugriffsschutz?** CORS ist eine Browser-Regel für fremde Herkünfte. Jeder andere Client ignoriert sie. Der Schutz der Daten ist die Token-Prüfung im Backend.
+3. **Warum wird das Token nicht in `localStorage` gespeichert?** Jedes Skript auf der Seite (XSS) könnte es lesen. Im Speicher ist es schwerer zu stehlen; Preis: nach dem Neuladen wird neu angemeldet.
+4. **Reicht es, Knöpfe nach Rolle auszublenden?** Nein, das ist nur Komfort. Die Prüfung muss im Backend passieren (403), denn die Oberfläche kann man umgehen.
+5. **Wie vermeidet die Oberfläche doppelte Auszahlungen?** Sie schickt einen `Idempotency-Key`, der bis zum Erfolg gleich bleibt, und `If-Match` mit der gelesenen Version bei Statuswechseln; das Backend erzwingt beides.
