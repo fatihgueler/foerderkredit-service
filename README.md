@@ -98,7 +98,7 @@ blieben inhaltlich unverändert, nur Imports wurden angepasst.
 - **Eigene Benutzerverwaltung / eigene Passwörter**: Anmeldung macht Keycloak, das Backend prüft nur
   Tokens. Es gibt keine Sessions und keine Cookies (daher ist CSRF-Schutz bewusst abgeschaltet).
 - **Frontend**: das Projekt ist bisher ein reines REST-Backend.
-- **Messaging (Kafka u. Ä.) und Caching**: nicht nötig, der Umfang bleibt bewusst klein.
+- **Messaging (Kafka u. Ä.) und Caching**: Die Auszahlung nutzt stattdessen eine einfache Outbox-Tabelle in PostgreSQL. Ein Cache ist nicht nötig.
 - **Microservices**: Das Projekt bleibt ein modularer Monolith. Die Modulgrenzen prüft ein Test.
 
 ---
@@ -117,6 +117,7 @@ bewusst weder im Repository noch in der Datenbank. Ohne ihn startet sie nicht:
 
 ```bash
 export AUDIT_HMAC_SCHLUESSEL=$(openssl rand -base64 48)
+export IBAN_SCHLUESSEL_1=$(openssl rand -base64 32)   # AES-256-Schlüssel für die IBAN-Verschlüsselung
 ```
 
 ```bash
@@ -175,6 +176,8 @@ Flyway legt das Datenbankschema beim Start automatisch an. Hibernate ändert das
 | POST | `/api/antraege/{id}/statuswechsel` | Status ändern (Header `If-Match` Pflicht) | je Zielstatus, siehe unten |
 | GET  | `/api/antraege/{id}/historie` | Alle Statuswechsel (Audit-Log) | alle vier Rollen |
 | GET  | `/api/antraege/{id}/audit/pruefung` | HMAC-Kette des Audit-Logs prüfen | nur `REVISOR` |
+| POST | `/api/antraege/{id}/auszahlung` | Auszahlung anfordern (202, Header `Idempotency-Key` Pflicht) | nur `FOERDERBANK_FREIGEBER` |
+| GET  | `/api/antraege/{id}/auszahlung` | Stand der Auszahlung | alle vier Rollen |
 | GET  | `/api/foerderprogramme` | Die drei fiktiven Förderprogramme | alle vier Rollen |
 
 Alles andere ist verboten („default deny“). Ein Berater sieht und ändert **nur Anträge seiner
@@ -188,7 +191,7 @@ eigenen Hausbank**; fremde Anträge liefern **404** (nicht 403, damit man nicht 
 | `BEWILLIGT` | `FOERDERBANK_FREIGEBER`, und nie die Person, die geprüft hat (Vier-Augen-Prinzip) |
 | `ABGELEHNT` | `FOERDERBANK_SACHBEARBEITER`, `FOERDERBANK_FREIGEBER` |
 | `ZURUECKGEZOGEN` | `HAUSBANK_BERATER`, `FOERDERBANK_SACHBEARBEITER` |
-| `EINGEREICHT` | niemand |
+| `EINGEREICHT`, `AUSGEZAHLT` | niemand (`AUSGEZAHLT` setzt nur der Auszahlungs-Worker) |
 
 `REVISOR` darf nur lesen. Der Bearbeiter im Audit-Log ist **immer** der Benutzername aus dem Token;
 ein `bearbeiter`-Feld im Request-Body wird ignoriert.
@@ -330,6 +333,47 @@ Alle Fehler kommen als `application/problem+json`. Beispiel für einen verbotene
 
 ---
 
+### Auszahlung, IBAN und Idempotency-Key (M10)
+
+Beim Anlegen kann optional eine `iban` mitgeschickt werden. Sie wird geprüft (Aufbau und Prüfziffer),
+mit **AES-256-GCM** verschlüsselt gespeichert (mit Schlüsselversion) und kommt in Antworten und Logs
+**nur maskiert** zurück (`ibanMaske`, z. B. `DE89 **** **** **** **30 00`). Die Beispiel-IBAN
+`DE89 3704 0044 0532 0130 00` ist die öffentliche Muster-IBAN aus der IBAN-Dokumentation, kein echtes Konto.
+
+Ein bewilligter Antrag wird in zwei Schritten ausgezahlt. **Anfordern** (nur `FOERDERBANK_FREIGEBER`) schreibt in
+*einer* Transaktion die Auszahlung und eine Nachricht in die **Outbox**-Tabelle. Danach holt ein Worker
+die Nachricht ab (`FOR UPDATE SKIP LOCKED`, so nehmen sich mehrere Instanzen nichts weg), ruft den **simulierten**
+Zahlungsdienst auf und setzt den Antrag auf `AUSGEZAHLT` (mit Audit-Eintrag, Bearbeiter `system-auszahlung`).
+Bei Fehlern wiederholt der Worker mit verdoppelter Wartezeit (10 s, 20 s, 40 s, 80 s); nach **5 Versuchen** steht die
+Nachricht auf `FEHLER`, die Auszahlung auf `FEHLGESCHLAGEN`, der Antrag bleibt `BEWILLIGT`. Kafka o. Ä. wird bewusst nicht verwendet.
+
+Der Header **`Idempotency-Key`** schützt vor Doppelausführung (Netzwerkfehler, Doppelklick). Beim Anlegen ist er optional,
+bei der Auszahlung **Pflicht** (sonst 428). Gleicher Schlüssel + gleiche Anfrage liefert das erste Ergebnis
+(Antwort-Header `Idempotency-Replayed: true`), gleicher Schlüssel + andere Anfrage liefert 422. Die Eindeutigkeit sichert
+ein `PRIMARY KEY` in der Datenbank, auch bei gleichzeitigen Anfragen.
+
+```bash
+KEY=$(uuidgen)   # eine neue ID je Auszahlung; bei einer Wiederholung dieselbe ID verwenden
+curl -i -X POST http://localhost:8080/api/antraege/$ID/auszahlung \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $KEY"
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/antraege/$ID/auszahlung
+```
+
+**Rate Limiting und Größenlimits:** Je Benutzer sind 300 lesende und 60 schreibende Anfragen pro Minute erlaubt
+(ohne Anmeldung 60 je IP). Darüber antwortet die API mit **429** und `Retry-After`. Die Zähler liegen in PostgreSQL und gelten
+daher für alle Instanzen zusammen. Request-Bodies über 64 KiB werden mit **413** abgelehnt, Header über 8 KB vom Server.
+Alle Werte stehen in `application.yml` (`foerderkredit.begrenzung`).
+
+### Zwei Instanzen hinter einem Reverse Proxy
+
+```bash
+export AUDIT_HMAC_SCHLUESSEL=$(openssl rand -base64 48) IBAN_SCHLUESSEL_1=$(openssl rand -base64 32)
+docker compose --profile app up -d --build
+```
+
+Das Profil `app` startet `api-1`, `api-2` und einen nginx (`docker/nginx/nginx.conf`), der auf Port 8080 verteilt.
+Die Instanzen sind zustandslos: keine Sessions, Zähler, Sperren und Outbox liegen in PostgreSQL.
+
 ## Teststrategie
 
 ```bash
@@ -349,6 +393,8 @@ Integrationstests (`*IT`, Failsafe) aus.
 | **Sicherheitstests** | `@WebMvcTest` mit echter Security-Kette, `@SpringBootTest` | `ZugriffsrechteIT`: **jede Rolle an jedem schreibenden Endpunkt** (verbotene Kombinationen liefern 403 und ändern nichts), 401 ohne Token, unbekannte Pfade und Methoden sind verboten, Sicherheits-Header. `JwtValidierungTest`: gefälschte Signatur, manipulierter Inhalt, falscher Aussteller, falsche Audience, abgelaufen und `alg=none` werden abgelehnt (mit echt signierten Test-Tokens). `JwtZuBenutzerKonverterTest`, `EntityTagTest`, `StatuswechselBerechtigungTest`. `KeycloakAnmeldungIT`: startet einen **echten Keycloak 26.6** mit dem Realm aus `keycloak/`, holt echte Tokens aller Demo-Rollen und prüft Mandantentrennung, Rollen und eine gefälschte Signatur (dauert ca. 1 Minute) |
 
 | **Bankprozess und Audit** | `@SpringBootTest`, Testcontainers | `ParalleleFreigabeIT`: **20 gleichzeitige Freigaben ergeben genau eine Bewilligung** (alle anderen 409/412, genau ein `BEWILLIGT`-Eintrag, Kette gültig). `AuditKetteIT`: der App-Benutzer darf Audit-Einträge nicht ändern oder löschen (`permission denied`); **per SQL geänderte, gelöschte, eingeschobene oder abgeschnittene Einträge erkennt die Kettenprüfung**. `AuditMigrationIT`: Altbestand wird nummeriert und als „vor der Kette“ markiert. `AuditHmacTest`, `AuditKettenPrueferTest`, Vier-Augen-Tests in Service und Lebenszyklus |
+
+| **Auszahlung und Begrenzung (M10)** | `@SpringBootTest`, Testcontainers | `AuszahlungIT`: **20 gleichzeitige Auszahlungen mit demselben Idempotency-Key ergeben genau eine Auszahlung** (eine Zeile in `auszahlung`, eine in `outbox_nachricht`, genau eine Zahlung); Wiederholung, 428/422/409, Rollen, Retry mit Backoff, 5 Fehlversuche, mehrere gleichzeitige Worker nehmen sich nichts weg, keine Klartext-IBAN in den Tabellen. `IdempotenzAnlegenIT`, `IbanSchutzTest`, `IbanSpeicherungIT`, `RateLimitIT` (Zählung atomar bei 30 gleichzeitigen Anfragen), `GroessenlimitsServerIT` (echtes HTTP: Chunked-Body, Header) |
 
 Die erwarteten Werte im Tilgungsplan-Test stammen **nicht** aus dem getesteten Code. Der Rechenweg
 steht als Kommentar im Test, und die Werte wurden zusätzlich unabhängig nachgerechnet.
@@ -551,7 +597,7 @@ Dies ist ein **Lern- und Portfolio-Projekt**. Es ist nicht für den Betrieb in e
 erhebt keinen Anspruch auf aufsichtsrechtliche Konformität. Alle Programme, Personen und Banken sind
 frei erfunden.
 
-Stand nach Meilenstein M9 (Bankprozess) fehlen noch:
+Stand nach Meilenstein M10 (Auszahlung und Skalierung) fehlen noch:
 
 - **Im Standardlauf kein Datenbank-Schutz für das Audit-Log:** Nur wer die Anwendung mit dem Benutzer
   `foerderkredit_app` startet (siehe „Starten“), bekommt die Rechtebeschränkung. Der Standardlauf nutzt aus
@@ -563,9 +609,21 @@ Stand nach Meilenstein M9 (Bankprozess) fehlen noch:
   sich fachlich nur über die Benutzerverwaltung lösen.
 - **Förderprogramme nur per Migration änderbar:** Es gibt keine Verwaltungsoberfläche. Die Programmgrenzen
   (Höchstbetrag, Laufzeit) prüft die Anlage mit 422; die fünf allgemeinen Förderregeln gelten zusätzlich.
-- **Status `AUSGEZAHLT` fehlt noch** (kommt mit der Auszahlung in M10).
-- **Kein Rate Limiting, keine Größenbegrenzung, kein CORS:** kommt in M10 bzw. mit dem Frontend (M11).
-- **IBAN und Auszahlung fehlen noch** (M10).
+- **Auszahlung ist simuliert:** Der Zahlungsdienst zahlt nichts, er merkt sich Zahlungen nur im Speicher
+  (nach einem Neustart weiß er nichts mehr). Ein echter Dienst bräuchte eine echte Idempotenz auf seiner Seite.
+- **Outbox hält die Transaktion während des Zahlungsaufrufs offen:** Bei einem langsamen Dienst blockiert die gesperrte
+  Zeile andere nicht (`SKIP LOCKED`), die Datenbankverbindung bleibt aber belegt. Zustellung ist „mindestens einmal“.
+- **Fehlgeschlagene Auszahlungen:** Nach 5 Versuchen gibt es keine automatische Wiederaufnahme und keine Oberfläche dafür.
+- **IBAN-Schlüssel nur aus Umgebungsvariablen:** Keine Rotation per Werkzeug (alte IBANs bleiben mit der alten
+  Schlüsselversion lesbar, es gibt aber kein Umschlüsseln), kein Schlüsselverwaltungssystem. Nur IBANs mit gültiger Prüfziffer, keine Bankprüfung.
+- **Idempotenz-Einträge werden nicht aufgeräumt** (kein Ablauf nach z. B. 24 Stunden).
+- **Rate Limiting:** Festes Zeitfenster (an der Fensterkante sind kurzzeitig bis zu doppelt so viele Anfragen möglich),
+  kostet eine Datenbank-Schreiboperation pro Anfrage, bei Datenbankproblemen wird durchgelassen. Anfragen mit ungültigem Token
+  beantwortet schon die Token-Prüfung (vor dem Zähler). Die IP-Erkennung hinter einem Proxy setzt `SERVER_FORWARD_HEADERS_STRATEGY=native` voraus.
+- **Zwei Instanzen nur lokal geprüft:** Das Compose-Profil `app` konnte hier nicht als Images gebaut werden (nicht verifiziert).
+  Geprüft wurde: Compose-Datei ist gültig, und zwei echte Instanzen (zwei Java-Prozesse, eine Datenbank) teilen sich den Rate-Limit-Zähler.
+  Die nginx-Konfiguration wurde nicht ausgeführt (Docker-Hub-Limit beim Laden des Images).
+- **Kein CORS:** kommt mit dem Frontend (M11).
 - **Keycloak nur im Dev-Modus:** `start-dev`, H2-Datenbank, Demo-Passwörter, HTTP statt HTTPS. Für
   echten Betrieb wäre ein gehärteter Identity Provider nötig. Der Passwort-Flow des Demo-Clients
   ist nur für lokale Tests gedacht.
@@ -582,4 +640,4 @@ Stand nach Meilenstein M9 (Bankprozess) fehlen noch:
   Commit-Hashes. Bei `trivy-action` gab es 2026 einen Angriff auf Tags, daher ist dort eine
   geschützte Version (0.35.0) gewählt. Besser wäre Festnageln auf geprüfte Hashes.
 
-Diese Punkte sind für die Meilensteine M9 bis M12 geplant.
+Diese Punkte sind für die Meilensteine M11 und M12 bzw. gar nicht geplant.

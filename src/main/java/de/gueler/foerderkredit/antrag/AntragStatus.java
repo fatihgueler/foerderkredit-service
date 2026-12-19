@@ -6,12 +6,15 @@ import java.util.Set;
  * Bearbeitungsstatus eines Antrags und zugleich der Zustandsautomat des Workflows.
  *
  * <pre>
- * EINGEREICHT ──► IN_PRUEFUNG ──► WARTET_AUF_FREIGABE ──► BEWILLIGT (final)
+ * EINGEREICHT ──► IN_PRUEFUNG ──► WARTET_AUF_FREIGABE ──► BEWILLIGT ──► AUSGEZAHLT (final)
  *                   ▲     │  │            │
  *                   │     ▼  │            └──► ABGELEHNT (final)
  *                 RUECKFRAGE └──► ABGELEHNT (final)
  *
- * ZURUECKGEZOGEN (final) ist aus jedem nicht-finalen Status erreichbar.
+ * ZURUECKGEZOGEN (final) ist aus jedem Status vor der Entscheidung erreichbar (nicht mehr aus BEWILLIGT).
+ *
+ * AUSGEZAHLT setzt nur der Auszahlungs-Worker (Transactional Outbox), nie ein Benutzer über
+ * POST /statuswechsel (siehe StatuswechselBerechtigung).
  *
  * Bewilligt wird nur aus WARTET_AUF_FREIGABE (Vier-Augen-Prinzip: Prüfen und Freigeben sind
  * zwei getrennte Schritte, die nicht dieselbe Person machen darf).
@@ -28,7 +31,8 @@ public enum AntragStatus {
     WARTET_AUF_FREIGABE,
     BEWILLIGT,
     ABGELEHNT,
-    ZURUECKGEZOGEN;
+    ZURUECKGEZOGEN,
+    AUSGEZAHLT;
 
     /** Alle Status, in die man aus diesem Status wechseln darf. */
     public Set<AntragStatus> erlaubteFolgestatus() {
@@ -37,7 +41,8 @@ public enum AntragStatus {
             case IN_PRUEFUNG -> Set.of(RUECKFRAGE, WARTET_AUF_FREIGABE, ABGELEHNT, ZURUECKGEZOGEN);
             case RUECKFRAGE -> Set.of(IN_PRUEFUNG, ZURUECKGEZOGEN);
             case WARTET_AUF_FREIGABE -> Set.of(BEWILLIGT, ABGELEHNT, ZURUECKGEZOGEN);
-            case BEWILLIGT, ABGELEHNT, ZURUECKGEZOGEN -> Set.of();
+            case BEWILLIGT -> Set.of(AUSGEZAHLT);
+            case ABGELEHNT, ZURUECKGEZOGEN, AUSGEZAHLT -> Set.of();
         };
     }
 

@@ -7,7 +7,7 @@ import org.springframework.modulith.core.ApplicationModules;
 
 /**
  * Prüft die Modulgrenzen. Jedes Unterpaket von {@code de.gueler.foerderkredit}
- * (antrag, regeln, tilgung, workflow, audit, sicherheit, common) gilt als Modul. Der Test schlägt fehl bei
+ * (antrag, auszahlung, begrenzung, iban, idempotenz, regeln, tilgung, workflow, audit, sicherheit, common) gilt als Modul. Der Test schlägt fehl bei
  * Zyklen zwischen Modulen und bei Zugriffen auf Klassen, die nicht zur öffentlichen
  * Schnittstelle des anderen Moduls gehören.
  */
@@ -23,6 +23,6 @@ class ModulgrenzenTest {
     @Test
     void erkenntAlleFachlichenModule() {
         assertThat(module.stream().map(modul -> modul.getIdentifier().toString()))
-                .containsExactlyInAnyOrder("antrag", "audit", "common", "programm", "regeln", "sicherheit", "tilgung", "workflow");
+                .containsExactlyInAnyOrder("antrag", "audit", "auszahlung", "begrenzung", "common", "iban", "idempotenz", "programm", "regeln", "sicherheit", "tilgung", "workflow");
     }
 }

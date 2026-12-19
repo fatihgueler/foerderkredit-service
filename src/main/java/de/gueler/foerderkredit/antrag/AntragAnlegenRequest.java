@@ -1,5 +1,6 @@
 package de.gueler.foerderkredit.antrag;
 
+import de.gueler.foerderkredit.iban.GueltigeIban;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -70,6 +71,18 @@ public record AntragAnlegenRequest(
 
         @NotBlank(message = "Bitte den Verwendungszweck angeben.")
         @Size(max = 500, message = "Der Verwendungszweck darf höchstens 500 Zeichen lang sein.")
-        String verwendungszweck
+        String verwendungszweck,
+
+        // Optional beim Anlegen (Auszahlungskonto). Wird verschlüsselt gespeichert und nie ausgegeben.
+        @Size(max = 40, message = "Die IBAN darf höchstens 40 Zeichen lang sein.")
+        @GueltigeIban
+        String iban
 ) {
+
+    /** Die IBAN darf nie in Logs oder Fehlermeldungen landen, daher steht sie hier nur maskiert. */
+    @Override
+    public String toString() {
+        return "AntragAnlegenRequest[antragstellerName=" + antragstellerName + ", foerderprogramm=" + foerderprogramm
+                + ", kreditbetrag=" + kreditbetrag + ", iban=" + (iban == null ? "-" : "<maskiert>") + "]";
+    }
 }

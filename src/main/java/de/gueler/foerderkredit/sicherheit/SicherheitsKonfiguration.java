@@ -2,7 +2,13 @@ package de.gueler.foerderkredit.sicherheit;
 
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import de.gueler.foerderkredit.begrenzung.BegrenzungsEinstellungen;
+import de.gueler.foerderkredit.begrenzung.RateLimitFilter;
+import de.gueler.foerderkredit.begrenzung.RateLimitService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -90,7 +96,14 @@ public class SicherheitsKonfiguration {
 
     @Bean
     @Order(1)
-    SecurityFilterChain apiKette(HttpSecurity http, ProblemFehlerAntworten fehlerAntworten) throws Exception {
+    SecurityFilterChain apiKette(HttpSecurity http, ProblemFehlerAntworten fehlerAntworten,
+                                 ObjectProvider<RateLimitService> rateLimitService,
+                                 ObjectProvider<BegrenzungsEinstellungen> begrenzung,
+                                 JsonMapper jsonMapper) throws Exception {
+        // Das Rate Limit gehört NACH die Token-Prüfung (erst dann kennt man den Benutzer). In reinen
+        // Web-Slice-Tests gibt es den Zähler-Service nicht; dann entfällt der Filter.
+        rateLimitService.ifAvailable(service -> http.addFilterAfter(
+                new RateLimitFilter(service, begrenzung.getObject(), jsonMapper), BearerTokenAuthenticationFilter.class));
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(sitzung -> sitzung.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -114,8 +127,12 @@ public class SicherheitsKonfiguration {
                             .hasRole(Rolle.HAUSBANK_BERATER.name());
                     regeln.requestMatchers(HttpMethod.GET,
                                     "/api/antraege", "/api/antraege/{id}",
-                                    "/api/antraege/{id}/tilgungsplan", "/api/antraege/{id}/historie")
+                                    "/api/antraege/{id}/tilgungsplan", "/api/antraege/{id}/historie",
+                                    "/api/antraege/{id}/auszahlung")
                             .hasAnyRole(alleRollen());
+                    // Auszahlung anfordern darf nur der Freigeber (wer bewilligt hat, zahlt auch aus).
+                    regeln.requestMatchers(HttpMethod.POST, "/api/antraege/{id}/auszahlung")
+                            .hasRole(Rolle.FOERDERBANK_FREIGEBER.name());
                     // Die Kettenprüfung des Audit-Logs ist ausschließlich für die Revision.
                     regeln.requestMatchers(HttpMethod.GET, "/api/antraege/{id}/audit/pruefung")
                             .hasRole(Rolle.REVISOR.name());

@@ -27,6 +27,11 @@ spring:
         # Schutz vor zu großen Seiten, z. B. ?size=1000000
         max-page-size: 100
 
+server:
+  # Größenlimit für HTTP-Header (Standard von Tomcat ist 8 KB; hier ausdrücklich festgelegt). Größere Header
+  # werden vom Server abgelehnt. Der Body ist über foerderkredit.begrenzung.max-body-bytes begrenzt.
+  max-http-request-header-size: 8KB
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
@@ -47,3 +52,23 @@ foerderkredit:
   # Ohne Schlüssel startet die Anwendung nicht. Wechselt der Schlüssel, gelten alte Einträge als verändert.
   audit:
     hmac-schluessel: ${AUDIT_HMAC_SCHLUESSEL}
+
+  # IBAN-Verschlüsselung (AES-256-GCM). Schlüssel nie einchecken: 32 zufällige Byte, Base64-kodiert, z. B.
+  #   export IBAN_SCHLUESSEL_1=$(openssl rand -base64 32)
+  # Neuen Schlüssel einführen: IBAN_SCHLUESSEL_2 setzen und aktuelle-version auf 2 stellen; Schlüssel 1
+  # muss bleiben, solange es mit ihm verschlüsselte IBANs gibt. Ohne Schlüssel startet die Anwendung nicht.
+  iban:
+    aktuelle-version: ${IBAN_AKTUELLE_VERSION:1}
+    schluessel:
+      1: ${IBAN_SCHLUESSEL_1}
+      2: ${IBAN_SCHLUESSEL_2:}
+
+  # Begrenzungen: Rate Limiting (Zähler in PostgreSQL, gilt für alle Instanzen zusammen) und Größenlimit
+  # für Request-Bodies (413). Das Fenster ist fest: z. B. 60 schreibende Anfragen pro Minute und Benutzer.
+  begrenzung:
+    aktiv: true
+    fenster: PT1M
+    lesen-pro-fenster: 300
+    schreiben-pro-fenster: 60
+    anonym-pro-fenster: 60
+    max-body-bytes: 65536
