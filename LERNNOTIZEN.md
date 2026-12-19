@@ -434,3 +434,72 @@ README. (Vergleich: ArchUnit-Regeln in .NET, oder ESLint-Regeln gegen verbotene 
    Eine maschinenlesbare Liste aller Bibliotheken samt Versionen. Wird eine neue Sicherheitslücke
    bekannt, lässt sich damit sofort prüfen, ob und wo man betroffen ist.
 
+
+---
+
+## M8 – Sicherheit: Anmeldung, Rollen, Mandanten, ETag
+
+*Vergleich: Das ist wie in ASP.NET Core `AddAuthentication().AddJwtBearer()` plus
+`[Authorize(Roles = "...")]`, oder in einer TypeScript-API ein Express-Middleware, die das JWT prüft.*
+
+### Was gebaut wurde
+- **Keycloak** (läuft in `docker-compose`) meldet Benutzer an und stellt Tokens aus. Der Realm mit
+  Demo-Benutzern liegt als Datei in `keycloak/`.
+- **Resource Server**: Unser Backend meldet niemanden an. Es bekommt nur ein Token und prüft es.
+- **Rollen** (4 Stück) und **Standard „alles verboten“**: Nur was ausdrücklich erlaubt ist, geht.
+- **Der Bearbeiter kommt aus dem Token**, nicht mehr aus dem Request.
+- **Mandantentrennung**: Ein Berater sieht nur Anträge seiner Hausbank.
+- **ETag / If-Match**: Schutz davor, auf einem veralteten Stand zu arbeiten.
+- **Sicherheits-Header** (strenge CSP, `no-referrer`, HSTS …).
+
+### Was ist ein JWT und was prüft das Backend?
+Ein JWT ist ein Text aus drei Teilen: Kopf, Inhalt („Claims“: wer, welche Rollen, bis wann) und
+**Signatur**. Keycloak signiert mit einem privaten Schlüssel. Das Backend holt den öffentlichen
+Schlüssel und prüft:
+1. **Signatur**: Wurde der Inhalt verändert? Dann passt die Signatur nicht mehr.
+2. **Issuer**: Kommt das Token von *unserem* Keycloak?
+3. **Audience**: Ist das Token für *diese* API ausgestellt (`foerderkredit-api`)? Sonst könnte man ein
+   Token einer anderen Anwendung bei uns benutzen.
+4. **Ablauf**: Das Token gilt nur 5 Minuten.
+Fehlt eine Prüfung, ist die Tür offen. Darum gibt es zu jeder Prüfung einen Test mit einem absichtlich
+gefälschten Token (`JwtValidierungTest`). Sogar `alg=none` (Token ganz ohne Signatur) wird abgelehnt.
+(Vergleich: In .NET sind das `ValidateIssuer`, `ValidateAudience`, `ValidateLifetime` in `TokenValidationParameters`.)
+
+### 401, 403 oder 404?
+- **401**: Ich weiß nicht, wer du bist (kein/ungültiges Token).
+- **403**: Ich weiß, wer du bist, aber du darfst das nicht (falsche Rolle).
+- **404 bei fremden Anträgen**: absichtlich *nicht* 403. Sonst könnte ein Angreifer durch Probieren
+  herausfinden, welche IDs existieren.
+
+### Warum wird die Reihenfolge der Prüfungen so gewählt?
+Im Statuswechsel: erst laden mit Mandantenprüfung (404), dann Rolle (403), dann If-Match (428/412),
+dann Zustandsautomat (409). Wer fremde Daten nicht sehen darf, soll auch nichts über deren Zustand erfahren.
+
+### ETag und If-Match in einfachen Worten
+Zwei Sachbearbeiter öffnen denselben Antrag. Einer speichert. Der andere hat noch den alten Stand und
+würde ohne Schutz blind überschreiben. Der Server gibt beim Lesen einen **ETag** (hier die
+Versionsnummer, z. B. `"3"`). Beim Ändern muss der Client ihn als **If-Match** zurückschicken.
+- fehlt er: **428** („ich verlange eine Vorbedingung“)
+- stimmt er nicht mehr: **412** („Vorbedingung nicht erfüllt“)
+Das ist die Web-Version von `rowversion` in EF Core / .NET oder einer `version`-Spalte in TypeScript-ORMs.
+Hinter dem ETag steckt `@Version` aus M6, das auch gleichzeitige Transaktionen schützt.
+
+### Stolpersteine
+- Spring Security 7 / Boot 4: Das Paket von `DelegatingOAuth2TokenValidator` ist `oauth2.core`.
+- Ein Bean-Namenskonflikt `jwtDecoder` im Test: gelöst mit `@Primary` und anderem Namen.
+- Der Keycloak-Realm lieferte zuerst keine Rollen im Token: Eigene „Client Scopes“ ersetzen die
+  eingebauten. Darum hat der eigene Scope Mapper für Rollen, Benutzername und Audience.
+- Ein **Mutationstest** (Sicherheitsregel absichtlich kaputt machen, Tests müssen rot werden) zeigte,
+  dass `ZugriffsrechteIT` wirklich etwas prüft: 8 von 45 Tests schlugen erwartungsgemäß fehl.
+
+### 5 Interviewfragen
+1. **Was ist der Unterschied zwischen Authentifizierung und Autorisierung?** Wer bist du (Token, 401) –
+   was darfst du (Rolle, 403).
+2. **Warum prüft man bei einem JWT die Audience?** Damit ein für eine andere API ausgestelltes Token
+   hier nicht funktioniert (Token-Weiterverwendung).
+3. **Warum liefert ein fremder Antrag 404 statt 403?** Um nicht zu verraten, dass die ID existiert
+   (Enumeration verhindern).
+4. **Wofür dient If-Match, und was bedeuten 412 und 428?** Schutz vor „Lost Update“ durch veraltete
+   Stände; 428 = Header fehlt, 412 = Stand veraltet.
+5. **Warum darf der Bearbeiter nicht im Request stehen?** Sonst kann jeder sich als jemand anderes ausgeben;
+   der Audit-Eintrag wäre wertlos. Er muss aus dem geprüften Token kommen.

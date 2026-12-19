@@ -47,7 +47,7 @@ Korrektheit und Nachvollziehbarkeit gehen vor Feature-Menge.
 - `LERNNOTIZEN.md`: im bestehenden Aufbau fortsetzen, sehr einfach erklärt, mit Vergleich zu
   C#/.NET oder TypeScript.
 
-## Sicherheitsziele (Meilenstein M8 bis M10, noch nicht umgesetzt)
+## Sicherheitsziele (M8 umgesetzt: Rollen, Keycloak/Resource Server, Standard "alles verboten", Bearbeiter aus Token, Mandantentrennung, ETag/If-Match; M9/M10 offen: Rest)
 
 Rollen `HAUSBANK_BERATER`, `FOERDERBANK_SACHBEARBEITER`, `FOERDERBANK_FREIGEBER`, `REVISOR`;
 OAuth2 Resource Server (Keycloak); Standard "alles verboten"; Bearbeiter nur aus dem Token;
