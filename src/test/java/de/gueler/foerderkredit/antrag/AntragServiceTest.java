@@ -1,5 +1,8 @@
 package de.gueler.foerderkredit.antrag;
 
+import de.gueler.foerderkredit.sicherheit.KeineBerechtigungException;
+import de.gueler.foerderkredit.sicherheit.TestBenutzer;
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -31,12 +34,15 @@ class AntragServiceTest {
     @InjectMocks
     private AntragService antragService;
 
+    private final Benutzer berater = TestBenutzer.benutzer(TestBenutzer.berater("hausbank-nord"));
+    private final Benutzer sachbearbeiter = TestBenutzer.benutzer(TestBenutzer.sachbearbeiter());
+
     @Test
     void legtNeuenAntragImStatusEingereichtAn() {
         // Das Repository gibt einfach das übergebene Objekt zurück.
         when(antragRepository.save(any(Antrag.class))).thenAnswer(aufruf -> aufruf.getArgument(0));
 
-        AntragResponse antwort = antragService.anlegen(AntragTestdaten.gueltig().baueRequest());
+        AntragResponse antwort = antragService.anlegen(AntragTestdaten.gueltig().baueRequest(), berater);
 
         assertThat(antwort.status()).isEqualTo(AntragStatus.EINGEREICHT);
         assertThat(antwort.kreditbetrag()).isEqualByComparingTo(new BigDecimal("100000.00"));
@@ -49,7 +55,7 @@ class AntragServiceTest {
         UUID unbekannt = UUID.randomUUID();
         when(antragRepository.findById(unbekannt)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> antragService.lade(unbekannt))
+        assertThatThrownBy(() -> antragService.lade(unbekannt, sachbearbeiter))
                 .isInstanceOf(AntragNichtGefundenException.class)
                 .hasMessageContaining(unbekannt.toString());
     }
@@ -60,7 +66,7 @@ class AntragServiceTest {
         Page<Antrag> seite = new PageImpl<>(List.of(AntragTestdaten.gueltig().baue()), pageable, 1);
         when(antragRepository.findByStatus(AntragStatus.EINGEREICHT, pageable)).thenReturn(seite);
 
-        AntragSeiteResponse antwort = antragService.suche(AntragStatus.EINGEREICHT, pageable);
+        AntragSeiteResponse antwort = antragService.suche(AntragStatus.EINGEREICHT, pageable, sachbearbeiter);
 
         assertThat(antwort.inhalt()).hasSize(1);
         assertThat(antwort.gesamtAnzahl()).isEqualTo(1);
@@ -72,9 +78,71 @@ class AntragServiceTest {
         Pageable pageable = PageRequest.of(0, 20);
         when(antragRepository.findAll(pageable)).thenReturn(Page.empty(pageable));
 
-        AntragSeiteResponse antwort = antragService.suche(null, pageable);
+        AntragSeiteResponse antwort = antragService.suche(null, pageable, sachbearbeiter);
 
         assertThat(antwort.inhalt()).isEmpty();
+        verify(antragRepository, never()).findByStatus(any(), any());
+    }
+
+    // ---- Mandantentrennung und Hausbank aus dem Token (neu in M8) ----
+
+    @Test
+    void uebernimmtDieHausbankAusDemTokenUndNichtAusDemRequest() {
+        when(antragRepository.save(any(Antrag.class))).thenAnswer(aufruf -> aufruf.getArgument(0));
+
+        AntragResponse antwort = antragService.anlegen(AntragTestdaten.gueltig().baueRequest(), berater);
+
+        assertThat(antwort.hausbankId()).isEqualTo("hausbank-nord");
+    }
+
+    @Test
+    void lehntAnlegenOhneHausbankImTokenAb() {
+        Benutzer ohneHausbank = TestBenutzer.benutzer(TestBenutzer.freigeber());
+
+        assertThatThrownBy(() -> antragService.anlegen(AntragTestdaten.gueltig().baueRequest(), ohneHausbank))
+                .isInstanceOf(KeineBerechtigungException.class);
+        verify(antragRepository, never()).save(any());
+    }
+
+    @Test
+    void berichtetFremdenAntragAlsNichtGefundenStattAlsVerboten() {
+        Antrag fremder = AntragTestdaten.gueltig().mitHausbank("hausbank-sued").baue();
+        UUID id = UUID.randomUUID();
+        when(antragRepository.findById(id)).thenReturn(Optional.of(fremder));
+
+        assertThatThrownBy(() -> antragService.findeAntrag(id, berater))
+                .isInstanceOf(AntragNichtGefundenException.class);
+    }
+
+    @Test
+    void foerderbankSiehtAntraegeAllerHausbanken() {
+        Antrag fremder = AntragTestdaten.gueltig().mitHausbank("hausbank-sued").baue();
+        UUID id = UUID.randomUUID();
+        when(antragRepository.findById(id)).thenReturn(Optional.of(fremder));
+
+        assertThat(antragService.findeAntrag(id, sachbearbeiter)).isSameAs(fremder);
+    }
+
+    @Test
+    void beraterSuchtNurInDerEigenenHausbank() {
+        Pageable pageable = PageRequest.of(0, 20);
+        when(antragRepository.findByHausbankId("hausbank-nord", pageable)).thenReturn(Page.empty(pageable));
+
+        antragService.suche(null, pageable, berater);
+
+        verify(antragRepository).findByHausbankId("hausbank-nord", pageable);
+        verify(antragRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    void beraterSuchtMitStatusNurInDerEigenenHausbank() {
+        Pageable pageable = PageRequest.of(0, 20);
+        when(antragRepository.findByHausbankIdAndStatus("hausbank-nord", AntragStatus.EINGEREICHT, pageable))
+                .thenReturn(Page.empty(pageable));
+
+        antragService.suche(AntragStatus.EINGEREICHT, pageable, berater);
+
+        verify(antragRepository).findByHausbankIdAndStatus("hausbank-nord", AntragStatus.EINGEREICHT, pageable);
         verify(antragRepository, never()).findByStatus(any(), any());
     }
 }

@@ -1,5 +1,7 @@
 package de.gueler.foerderkredit.audit;
 
+import de.gueler.foerderkredit.sicherheit.TestBenutzer;
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
@@ -20,6 +22,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class AuditServiceTest {
+
+    private final Benutzer benutzer = TestBenutzer.benutzer(TestBenutzer.revisor());
 
     @Mock
     private AuditRepository auditRepository;
@@ -53,7 +57,7 @@ class AuditServiceTest {
         AuditEintrag zweiter = new AuditEintrag(antragId, AntragStatus.IN_PRUEFUNG, AntragStatus.BEWILLIGT, null, "b");
         when(auditRepository.findByAntragIdOrderByZeitpunktAsc(antragId)).thenReturn(List.of(erster, zweiter));
 
-        List<AuditEintragResponse> historie = auditService.historie(antragId);
+        List<AuditEintragResponse> historie = auditService.historie(antragId, benutzer);
 
         assertThat(historie).extracting(AuditEintragResponse::nachStatus)
                 .containsExactly(AntragStatus.IN_PRUEFUNG, AntragStatus.BEWILLIGT);
@@ -61,9 +65,9 @@ class AuditServiceTest {
 
     @Test
     void liefertNichtGefundenStattLeererHistorieBeiUnbekanntemAntrag() {
-        when(antragService.findeAntrag(antragId)).thenThrow(new AntragNichtGefundenException(antragId));
+        when(antragService.findeAntrag(antragId, benutzer)).thenThrow(new AntragNichtGefundenException(antragId));
 
-        assertThatThrownBy(() -> auditService.historie(antragId))
+        assertThatThrownBy(() -> auditService.historie(antragId, benutzer))
                 .isInstanceOf(AntragNichtGefundenException.class);
         verifyNoInteractions(auditRepository);
     }

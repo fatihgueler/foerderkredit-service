@@ -1,12 +1,16 @@
 package de.gueler.foerderkredit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import de.gueler.foerderkredit.sicherheit.BenutzerAuthentication;
+import de.gueler.foerderkredit.sicherheit.TestBenutzer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -21,8 +25,12 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * Integrationstest über die ganze Anwendung: echte HTTP-Verarbeitung (MockMvc), echte Services,
- * echte Transaktionen, Flyway-Migrationen und eine echte PostgreSQL 16 im Docker-Container.
+ * Integrationstest über die ganze Anwendung: echte HTTP-Verarbeitung (MockMvc), echte Sicherheitskette,
+ * echte Services, echte Transaktionen, Flyway-Migrationen und eine echte PostgreSQL 16 im Docker-Container.
+ *
+ * <p>Angemeldet wird mit {@code authentication(...)}: Die Token-Prüfung selbst ist nicht Thema dieses
+ * Tests (dafür gibt es {@code TokenPruefungTest} und {@code KeycloakAnmeldungIT}). Die Rollenregeln,
+ * Mandantentrennung und ETag-Prüfung laufen aber echt.
  *
  * <p>Ohne laufendes Docker wird der Test übersprungen (nicht rot). In GitHub Actions läuft er.
  */
@@ -57,43 +65,49 @@ class AntragLebenszyklusIT {
             }
             """;
 
+    private static final BenutzerAuthentication BERATER_NORD = TestBenutzer.berater("hausbank-nord");
+    private static final BenutzerAuthentication BERATER_SUED = TestBenutzer.berater("hausbank-sued");
+    private static final BenutzerAuthentication SACHBEARBEITER = TestBenutzer.sachbearbeiter();
+    private static final BenutzerAuthentication FREIGEBER = TestBenutzer.freigeber();
+
     @Autowired
     private MockMvc mockMvc;
 
     @Test
     void antragAnlegenPruefenUndBewilligenErzeugtZweiHistorieneintraege() throws Exception {
-        // 1. Antrag anlegen
+        // 1. Antrag anlegen (Hausbank-Berater)
         String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
 
         // 2. Prüfen: alle fiktiven Regeln erfüllt
-        mockMvc.perform(post("/api/antraege/{id}/pruefung", id))
+        mockMvc.perform(post("/api/antraege/{id}/pruefung", id).with(authentication(SACHBEARBEITER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.foerderfaehig").value(true))
                 .andExpect(jsonPath("$.regelergebnisse.length()").value(5));
 
-        // 3. In Prüfung nehmen und bewilligen
-        wechsleStatus(id, "IN_PRUEFUNG")
+        // 3. Sachbearbeiter nimmt in Prüfung, Freigeber bewilligt
+        wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PRUEFUNG"));
-        wechsleStatus(id, "BEWILLIGT")
+        wechsleStatus(id, "BEWILLIGT", FREIGEBER)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("BEWILLIGT"));
 
-        // 4. Historie enthält genau die zwei Statuswechsel in der richtigen Reihenfolge
-        mockMvc.perform(get("/api/antraege/{id}/historie", id))
+        // 4. Historie enthält genau die zwei Statuswechsel, Bearbeiter ist jeweils der angemeldete Benutzer
+        mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(TestBenutzer.revisor())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].vonStatus").value("EINGEREICHT"))
                 .andExpect(jsonPath("$[0].nachStatus").value("IN_PRUEFUNG"))
+                .andExpect(jsonPath("$[0].bearbeiter").value("sachbearbeiter"))
                 .andExpect(jsonPath("$[1].vonStatus").value("IN_PRUEFUNG"))
                 .andExpect(jsonPath("$[1].nachStatus").value("BEWILLIGT"))
-                .andExpect(jsonPath("$[1].bearbeiter").value("m.mueller"));
+                .andExpect(jsonPath("$[1].bearbeiter").value("freigeber"));
 
         // 5. Ein finaler Antrag lässt sich nicht mehr ändern
-        wechsleStatus(id, "IN_PRUEFUNG").andExpect(status().isConflict());
+        wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER).andExpect(status().isConflict());
 
         // 6. Der Antrag ist in der Liste der bewilligten Anträge zu finden
-        mockMvc.perform(get("/api/antraege").param("status", "BEWILLIGT"))
+        mockMvc.perform(get("/api/antraege").param("status", "BEWILLIGT").with(authentication(SACHBEARBEITER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.inhalt[?(@.id == '" + id + "')]").exists());
     }
@@ -102,16 +116,16 @@ class AntragLebenszyklusIT {
     void abgelehnteBewilligungAendertWederStatusNochHistorie() throws Exception {
         // Sitz in Bayern: die fiktive Standortregel ist nicht erfüllt.
         String id = legeAntragAn(ANTRAG_NIEDERSACHSEN.replace("NIEDERSACHSEN", "BAYERN"));
-        wechsleStatus(id, "IN_PRUEFUNG").andExpect(status().isOk());
+        wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER).andExpect(status().isOk());
 
-        wechsleStatus(id, "BEWILLIGT")
+        wechsleStatus(id, "BEWILLIGT", FREIGEBER)
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.nichtErfuellteRegeln[0].regelName").value("Standort"));
 
         // Rollback: Status ist unverändert, es gibt keinen zweiten Audit-Eintrag.
-        mockMvc.perform(get("/api/antraege/{id}", id))
+        mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(SACHBEARBEITER)))
                 .andExpect(jsonPath("$.status").value("IN_PRUEFUNG"));
-        mockMvc.perform(get("/api/antraege/{id}/historie", id))
+        mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(SACHBEARBEITER)))
                 .andExpect(jsonPath("$.length()").value(1));
     }
 
@@ -119,7 +133,7 @@ class AntragLebenszyklusIT {
     void liefertTilgungsplanFuerGespeichertenAntrag() throws Exception {
         String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
 
-        mockMvc.perform(get("/api/antraege/{id}/tilgungsplan", id))
+        mockMvc.perform(get("/api/antraege/{id}/tilgungsplan", id).with(authentication(BERATER_NORD)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.raten.length()").value(120))
                 .andExpect(jsonPath("$.raten[12].rate").value(1104.10))
@@ -127,22 +141,144 @@ class AntragLebenszyklusIT {
                 .andExpect(jsonPath("$.gesamtZinsen").value(23242.34));
     }
 
+    // ---- Mandantentrennung ----
+
+    @Test
+    void beraterEinerAnderenHausbankBekommtUeberallNotFound() throws Exception {
+        String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
+
+        mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(BERATER_SUED)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/antraege/{id}/tilgungsplan", id).with(authentication(BERATER_SUED)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(BERATER_SUED)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/antraege/{id}/pruefung", id).with(authentication(BERATER_SUED)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/antraege/{id}/statuswechsel", id).with(authentication(BERATER_SUED))
+                        .header("If-Match", "\"0\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"neuerStatus\": \"ZURUECKGEZOGEN\"}"))
+                .andExpect(status().isNotFound());
+
+        // Der Antrag ist unverändert.
+        mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(BERATER_NORD)))
+                .andExpect(jsonPath("$.status").value("EINGEREICHT"));
+    }
+
+    @Test
+    void listeEnthaeltFuerBeraterNurAntraegeDerEigenenHausbank() throws Exception {
+        String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
+
+        mockMvc.perform(get("/api/antraege").param("size", "100").with(authentication(BERATER_SUED)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inhalt[?(@.id == '" + id + "')]").doesNotExist())
+                .andExpect(jsonPath("$.inhalt[?(@.hausbankId != 'hausbank-sued')]").doesNotExist());
+        mockMvc.perform(get("/api/antraege").param("size", "100").with(authentication(BERATER_NORD)))
+                .andExpect(jsonPath("$.inhalt[?(@.id == '" + id + "')]").exists());
+        // Die Förderbank sieht die Anträge aller Hausbanken.
+        mockMvc.perform(get("/api/antraege").param("size", "100").with(authentication(SACHBEARBEITER)))
+                .andExpect(jsonPath("$.inhalt[?(@.id == '" + id + "')]").exists());
+    }
+
+    @Test
+    void hausbankKommtAusDemTokenAuchWennDerBodyEineAndereBehauptet() throws Exception {
+        String json = ANTRAG_NIEDERSACHSEN.replace("\"antragstellerName\"",
+                "\"hausbankId\": \"hausbank-sued\", \"antragstellerName\"");
+
+        mockMvc.perform(post("/api/antraege").with(authentication(BERATER_NORD))
+                        .contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.hausbankId").value("hausbank-nord"));
+    }
+
+    // ---- Bearbeiter nur aus dem Token ----
+
+    @Test
+    void bearbeiterImBodyWirdIgnoriertUndDerTokenBenutzerStehtImAudit() throws Exception {
+        String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
+        String etag = leseEtag(id);
+
+        mockMvc.perform(post("/api/antraege/{id}/statuswechsel", id).with(authentication(SACHBEARBEITER))
+                        .header("If-Match", etag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"neuerStatus\": \"IN_PRUEFUNG\", \"bearbeiter\": \"chef.vom.dienst\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(SACHBEARBEITER)))
+                .andExpect(jsonPath("$[0].bearbeiter").value("sachbearbeiter"));
+    }
+
+    // ---- ETag und If-Match ----
+
+    @Test
+    void lesenLiefertEtagUndAenderungBrauchtIfMatch() throws Exception {
+        String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
+
+        mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(SACHBEARBEITER)))
+                .andExpect(header().string("ETag", "\"0\""));
+
+        // Ohne If-Match: 428
+        mockMvc.perform(post("/api/antraege/{id}/statuswechsel", id).with(authentication(SACHBEARBEITER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"neuerStatus\": \"IN_PRUEFUNG\"}"))
+                .andExpect(status().isPreconditionRequired());
+
+        // Mit richtigem If-Match: 200 und das neue ETag
+        mockMvc.perform(post("/api/antraege/{id}/statuswechsel", id).with(authentication(SACHBEARBEITER))
+                        .header("If-Match", "\"0\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"neuerStatus\": \"IN_PRUEFUNG\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"1\""));
+    }
+
+    @Test
+    void veraltetesIfMatchLiefert412OhneAenderung() throws Exception {
+        String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
+        // Jemand anderes hat den Antrag inzwischen geändert (Version 0 -> 1).
+        wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER).andExpect(status().isOk());
+
+        // Der Browser kennt noch Version 0.
+        mockMvc.perform(post("/api/antraege/{id}/statuswechsel", id).with(authentication(SACHBEARBEITER))
+                        .header("If-Match", "\"0\"")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"neuerStatus\": \"RUECKFRAGE\"}"))
+                .andExpect(status().isPreconditionFailed())
+                .andExpect(jsonPath("$.aktuelleVersion").value(1));
+
+        mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(SACHBEARBEITER)))
+                .andExpect(jsonPath("$.status").value("IN_PRUEFUNG"));
+    }
+
+    // ---- Hilfsmethoden ----
+
     private String legeAntragAn(String json) throws Exception {
         String antwort = mockMvc.perform(post("/api/antraege")
+                        .with(authentication(BERATER_NORD))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
                 .andExpect(status().isCreated())
+                .andExpect(header().string("ETag", "\"0\""))
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(antwort, "$.id");
         assertThat(id).isNotBlank();
         return id;
     }
 
-    private ResultActions wechsleStatus(String id, String neuerStatus) throws Exception {
+    /** Liest den Antrag und gibt das ETag zurück, so wie es ein Client vor einer Änderung tun würde. */
+    private String leseEtag(String id) throws Exception {
+        return mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(SACHBEARBEITER)))
+                .andReturn().getResponse().getHeader("ETag");
+    }
+
+    private ResultActions wechsleStatus(String id, String neuerStatus, BenutzerAuthentication benutzer) throws Exception {
         return mockMvc.perform(post("/api/antraege/{id}/statuswechsel", id)
+                .with(authentication(benutzer))
+                .header("If-Match", leseEtag(id))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"neuerStatus": "%s", "kommentar": "Integrationstest", "bearbeiter": "m.mueller"}
+                        {"neuerStatus": "%s", "kommentar": "Integrationstest"}
                         """.formatted(neuerStatus)));
     }
 }

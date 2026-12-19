@@ -30,3 +30,13 @@ spring:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+# Anmeldung: Das Backend prüft Tokens, die Keycloak ausstellt (docker compose up -d).
+# Issuer und Audience MÜSSEN zum Token passen, sonst antwortet die API mit 401.
+foerderkredit:
+  sicherheit:
+    issuer: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/foerderkredit}
+    jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/foerderkredit/protocol/openid-connect/certs}
+    audience: ${API_AUDIENCE:foerderkredit-api}
+    # Swagger-UI ohne Anmeldung erreichbar machen: nur lokal, nur Profil "demo".
+    swagger-offen: false

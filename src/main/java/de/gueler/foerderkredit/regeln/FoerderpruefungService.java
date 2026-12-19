@@ -1,5 +1,6 @@
 package de.gueler.foerderkredit.regeln;
 
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import de.gueler.foerderkredit.antrag.Antrag;
 import de.gueler.foerderkredit.antrag.AntragService;
 import java.util.Comparator;
@@ -25,8 +26,8 @@ public class FoerderpruefungService {
     }
 
     @Transactional(readOnly = true)
-    public PruefungsErgebnis pruefe(UUID antragId) {
-        return pruefe(antragService.findeAntrag(antragId));
+    public PruefungsErgebnis pruefe(UUID antragId, Benutzer benutzer) {
+        return pruefe(antragService.findeAntrag(antragId, benutzer));
     }
 
     public PruefungsErgebnis pruefe(Antrag antrag) {

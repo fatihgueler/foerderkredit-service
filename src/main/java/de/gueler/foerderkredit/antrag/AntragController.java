@@ -1,5 +1,7 @@
 package de.gueler.foerderkredit.antrag;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import de.gueler.foerderkredit.sicherheit.Benutzer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -41,14 +43,15 @@ public class AntragController {
     @ApiResponse(responseCode = "400", description = "Validierungsfehler; Feld 'fehler' enthält eine Meldung pro Feld",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    public ResponseEntity<AntragResponse> anlegen(@Valid @RequestBody AntragAnlegenRequest request) {
-        AntragResponse angelegt = antragService.anlegen(request);
+    public ResponseEntity<AntragResponse> anlegen(@Valid @RequestBody AntragAnlegenRequest request,
+                                                  @AuthenticationPrincipal Benutzer benutzer) {
+        AntragResponse angelegt = antragService.anlegen(request, benutzer);
         // 201 Created mit Location-Header, der auf den neuen Antrag zeigt.
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
                 .buildAndExpand(angelegt.id())
                 .toUri();
-        return ResponseEntity.created(location).body(angelegt);
+        return ResponseEntity.created(location).eTag(EntityTag.fuer(angelegt.version())).body(angelegt);
     }
 
     @GetMapping("/{id}")
@@ -60,8 +63,10 @@ public class AntragController {
     @ApiResponse(responseCode = "404", description = "Antrag nicht gefunden",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    public AntragResponse lade(@PathVariable UUID id) {
-        return antragService.lade(id);
+    public ResponseEntity<AntragResponse> lade(@PathVariable UUID id, @AuthenticationPrincipal Benutzer benutzer) {
+        AntragResponse antrag = antragService.lade(id, benutzer);
+        // Das ETag ist die Version. Für Änderungen schickt der Client es als If-Match zurück.
+        return ResponseEntity.ok().eTag(EntityTag.fuer(antrag.version())).body(antrag);
     }
 
     @GetMapping
@@ -73,7 +78,8 @@ public class AntragController {
     public AntragSeiteResponse suche(
             @RequestParam(required = false) AntragStatus status,
             @ParameterObject @PageableDefault(size = 20, sort = "erstelltAm", direction = Sort.Direction.DESC)
-            Pageable pageable) {
-        return antragService.suche(status, pageable);
+            Pageable pageable,
+            @AuthenticationPrincipal Benutzer benutzer) {
+        return antragService.suche(status, pageable, benutzer);
     }
 }

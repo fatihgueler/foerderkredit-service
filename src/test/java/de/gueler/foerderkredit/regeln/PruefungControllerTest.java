@@ -1,19 +1,27 @@
 package de.gueler.foerderkredit.regeln;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import de.gueler.foerderkredit.antrag.AntragNichtGefundenException;
+import de.gueler.foerderkredit.sicherheit.Benutzer;
+import de.gueler.foerderkredit.sicherheit.SicherheitsTestKonfiguration;
+import de.gueler.foerderkredit.sicherheit.TestBenutzer;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+@Import(SicherheitsTestKonfiguration.class)
 @WebMvcTest(PruefungController.class)
 class PruefungControllerTest {
 
@@ -26,11 +34,12 @@ class PruefungControllerTest {
     @Test
     void liefertAlleRegelergebnisseUndGesamtergebnis() throws Exception {
         UUID id = UUID.randomUUID();
-        when(foerderpruefungService.pruefe(id)).thenReturn(new PruefungsErgebnis(id, false, List.of(
+        when(foerderpruefungService.pruefe(eq(id), any(Benutzer.class))).thenReturn(new PruefungsErgebnis(id, false, List.of(
                 RegelErgebnis.erfuellt("Branche", "ok"),
                 RegelErgebnis.nichtErfuellt("Standort", "Der Sitz liegt in BAYERN."))));
 
-        mockMvc.perform(post("/api/antraege/{id}/pruefung", id))
+        mockMvc.perform(post("/api/antraege/{id}/pruefung", id)
+                        .with(authentication(TestBenutzer.sachbearbeiter())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.antragId").value(id.toString()))
                 .andExpect(jsonPath("$.foerderfaehig").value(false))
@@ -43,9 +52,10 @@ class PruefungControllerTest {
     @Test
     void liefert404WennAntragNichtExistiert() throws Exception {
         UUID id = UUID.randomUUID();
-        when(foerderpruefungService.pruefe(id)).thenThrow(new AntragNichtGefundenException(id));
+        when(foerderpruefungService.pruefe(eq(id), any(Benutzer.class))).thenThrow(new AntragNichtGefundenException(id));
 
-        mockMvc.perform(post("/api/antraege/{id}/pruefung", id))
+        mockMvc.perform(post("/api/antraege/{id}/pruefung", id)
+                        .with(authentication(TestBenutzer.sachbearbeiter())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Antrag nicht gefunden"));
     }

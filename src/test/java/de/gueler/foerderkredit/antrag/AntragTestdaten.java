@@ -10,6 +10,7 @@ import java.math.BigDecimal;
  */
 public final class AntragTestdaten {
 
+    private String hausbankId = "hausbank-nord";
     private String antragstellerName = "Muster Tischlerei GmbH";
     private Rechtsform rechtsform = Rechtsform.GMBH;
     private Branche branche = Branche.HANDWERK;
@@ -27,6 +28,11 @@ public final class AntragTestdaten {
 
     public static AntragTestdaten gueltig() {
         return new AntragTestdaten();
+    }
+
+    public AntragTestdaten mitHausbank(String hausbankId) {
+        this.hausbankId = hausbankId;
+        return this;
     }
 
     public AntragTestdaten mitBranche(Branche branche) {
@@ -70,7 +76,7 @@ public final class AntragTestdaten {
     }
 
     public Antrag baue() {
-        return new Antrag(antragstellerName, rechtsform, branche, bundesland, mitarbeiterAnzahl,
+        return new Antrag(hausbankId, antragstellerName, rechtsform, branche, bundesland, mitarbeiterAnzahl,
                 jahresumsatz, kreditbetrag, laufzeitJahre, tilgungsfreieJahre, sollzinsProzent,
                 verwendungszweck);
     }

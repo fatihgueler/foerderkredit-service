@@ -75,7 +75,8 @@ Alle Abhängigkeiten zeigen in eine Richtung, zum Paket `antrag`. Es gibt keine 
 
 ## Technik
 
-Java 21 · Spring Boot 4.2 (Web MVC, Data JPA, Validation) · PostgreSQL 16 · Flyway ·
+Java 21 · Spring Boot 4.2 (Web MVC, Data JPA, Validation) · Spring Security (OAuth2 Resource Server) ·
+Keycloak 26 (Demo-Identity-Provider) · PostgreSQL 16 · Flyway ·
 springdoc-openapi 3 (Swagger-UI) · Spring Modulith (Modulgrenzen-Test) · JUnit 5 · AssertJ · Mockito ·
 Testcontainers 2 · Docker Compose · GitHub Actions · CycloneDX (SBOM).
 
@@ -88,8 +89,8 @@ blieben inhaltlich unverändert, nur Imports wurden angepasst.
 ### Bewusst nicht verwendet
 
 - **Lombok**: Records und IDE-Generierung genügen, der Code bleibt ohne Plugin lesbar.
-- **Spring Security / Anmeldung**: noch nicht eingebaut (siehe [Bekannte Grenzen](#bekannte-grenzen)).
-  Alle Endpunkte sind derzeit offen.
+- **Eigene Benutzerverwaltung / eigene Passwörter**: Anmeldung macht Keycloak, das Backend prüft nur
+  Tokens. Es gibt keine Sessions und keine Cookies (daher ist CSRF-Schutz bewusst abgeschaltet).
 - **Frontend**: das Projekt ist bisher ein reines REST-Backend.
 - **Messaging (Kafka u. Ä.) und Caching**: nicht nötig, der Umfang bleibt bewusst klein.
 - **Microservices**: Das Projekt bleibt ein modularer Monolith. Die Modulgrenzen prüft ein Test.
@@ -115,9 +116,13 @@ Unter Windows (PowerShell oder CMD) statt `./mvnw` einfach `mvnw.cmd` verwenden:
 mvnw.cmd spring-boot:run
 ```
 
+`docker compose up` startet auch **Keycloak** (<http://localhost:8180>) mit einem importierten
+Demo-Realm `foerderkredit`. Die Demo-Benutzer stehen in [`keycloak/README.md`](keycloak/README.md).
+**Alle Zugangsdaten dort sind reine Demo-Daten für die lokale Entwicklung.**
+
 Danach:
 
-- API: <http://localhost:8080/api/antraege>
+- API: <http://localhost:8080/api/antraege> (nur mit Token, siehe unten)
 - Swagger-UI: <http://localhost:8080/swagger-ui.html>
 - OpenAPI-JSON: <http://localhost:8080/v3/api-docs>
 
@@ -131,18 +136,59 @@ Flyway legt das Datenbankschema beim Start automatisch an. Hibernate ändert das
 
 | Methode | Pfad | Zweck |
 |---------|------|-------|
-| POST | `/api/antraege` | Antrag anlegen (201 + `Location`-Header) |
-| GET  | `/api/antraege/{id}` | Antrag lesen |
-| GET  | `/api/antraege?status=…&page=0&size=20` | Anträge auflisten, optional nach Status, paginiert |
-| POST | `/api/antraege/{id}/pruefung` | Alle Förderregeln prüfen |
-| GET  | `/api/antraege/{id}/tilgungsplan` | Tilgungsplan berechnen |
-| POST | `/api/antraege/{id}/statuswechsel` | Status ändern |
-| GET  | `/api/antraege/{id}/historie` | Alle Statuswechsel (Audit-Log) |
+| Methode | Pfad | Zweck | erlaubte Rollen |
+|---------|------|-------|-----------------|
+| POST | `/api/antraege` | Antrag anlegen (201 + `Location` + `ETag`) | `HAUSBANK_BERATER` |
+| GET  | `/api/antraege/{id}` | Antrag lesen (mit `ETag`) | alle vier Rollen |
+| GET  | `/api/antraege?status=…&page=0&size=20` | Anträge auflisten, paginiert | alle vier Rollen |
+| POST | `/api/antraege/{id}/pruefung` | Alle Förderregeln prüfen (ändert nichts) | alle vier Rollen |
+| GET  | `/api/antraege/{id}/tilgungsplan` | Tilgungsplan berechnen | alle vier Rollen |
+| POST | `/api/antraege/{id}/statuswechsel` | Status ändern (Header `If-Match` Pflicht) | je Zielstatus, siehe unten |
+| GET  | `/api/antraege/{id}/historie` | Alle Statuswechsel (Audit-Log) | alle vier Rollen |
+
+Alles andere ist verboten („default deny“). Ein Berater sieht und ändert **nur Anträge seiner
+eigenen Hausbank**; fremde Anträge liefern **404** (nicht 403, damit man nicht erfährt, ob die ID existiert).
+
+**Rollen für Statuswechsel** (je nach Zielstatus):
+
+| Zielstatus | Rollen |
+|------------|--------|
+| `IN_PRUEFUNG`, `RUECKFRAGE` | `FOERDERBANK_SACHBEARBEITER` |
+| `BEWILLIGT` | `FOERDERBANK_FREIGEBER` |
+| `ABGELEHNT` | `FOERDERBANK_SACHBEARBEITER`, `FOERDERBANK_FREIGEBER` |
+| `ZURUECKGEZOGEN` | `HAUSBANK_BERATER`, `FOERDERBANK_SACHBEARBEITER` |
+| `EINGEREICHT` | niemand |
+
+`REVISOR` darf nur lesen. Der Bearbeiter im Audit-Log ist **immer** der Benutzername aus dem Token;
+ein `bearbeiter`-Feld im Request-Body wird ignoriert.
+
+### Anmelden und Token holen (Demo)
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8180/realms/foerderkredit/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=foerderkredit-demo-cli \
+  -d username=berater-nord -d password=demo-passwort | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+```
+
+Das Token ist 5 Minuten gültig. Der Passwort-Flow ist nur für diese Demo-Kommandozeile gedacht;
+ein späteres Frontend nutzt Authorization Code mit PKCE.
+
+### ETag und If-Match (Schutz vor veraltetem Stand)
+
+`GET` und `POST /api/antraege` liefern einen `ETag` (die Versionsnummer, z. B. `"0"`). Ein
+Statuswechsel braucht ihn im Header `If-Match`:
+
+| Situation | Antwort |
+|-----------|---------|
+| `If-Match` fehlt | **428** Precondition Required |
+| `If-Match` passt nicht mehr (jemand war schneller) | **412** Precondition Failed, mit `aktuelleVersion` |
+| `If-Match` hat ein ungültiges Format (nicht `"123"`) | 400 |
 
 ### Antrag anlegen
 
 ```bash
 curl -i -X POST http://localhost:8080/api/antraege \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
         "antragstellerName": "Muster Tischlerei GmbH",
@@ -165,36 +211,43 @@ Die Antwort enthält die `id` des Antrags. Für die folgenden Beispiele in eine 
 ID=<id aus der Antwort>
 ```
 
+Die Antwort enthält auch den `ETag`-Header (bei einem neuen Antrag `"0"`).
+
 ### Anträge auflisten, prüfen, Tilgungsplan
 
 ```bash
-curl "http://localhost:8080/api/antraege?status=EINGEREICHT&page=0&size=10"
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/antraege?status=EINGEREICHT&page=0&size=10"
 ```
 
 ```bash
-curl -X POST http://localhost:8080/api/antraege/$ID/pruefung
+curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/antraege/$ID/pruefung
 ```
 
 ```bash
-curl http://localhost:8080/api/antraege/$ID/tilgungsplan
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/antraege/$ID/tilgungsplan
 ```
 
 ### Workflow: in Prüfung nehmen, bewilligen, Historie
 
+Dafür mit anderen Benutzern anmelden (`sachbearbeiter`, dann `freigeber`; jeweils neues `TOKEN`)
+und den aktuellen `ETag` mitschicken (hier `"0"`, nach jeder Änderung steigt er):
+
 ```bash
-curl -X POST http://localhost:8080/api/antraege/$ID/statuswechsel \
+curl -i -X POST http://localhost:8080/api/antraege/$ID/statuswechsel \
+  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "0"' \
   -H "Content-Type: application/json" \
-  -d '{"neuerStatus": "IN_PRUEFUNG", "kommentar": "Unterlagen vollständig", "bearbeiter": "m.mueller"}'
+  -d '{"neuerStatus": "IN_PRUEFUNG", "kommentar": "Unterlagen vollständig"}'
 ```
 
 ```bash
-curl -X POST http://localhost:8080/api/antraege/$ID/statuswechsel \
+curl -i -X POST http://localhost:8080/api/antraege/$ID/statuswechsel \
+  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "1"' \
   -H "Content-Type: application/json" \
-  -d '{"neuerStatus": "BEWILLIGT", "kommentar": "Alle Regeln erfüllt", "bearbeiter": "m.mueller"}'
+  -d '{"neuerStatus": "BEWILLIGT", "kommentar": "Alle Regeln erfüllt"}'
 ```
 
 ```bash
-curl http://localhost:8080/api/antraege/$ID/historie
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/antraege/$ID/historie
 ```
 
 ### Fehlerantworten (RFC 9457 `ProblemDetail`)
@@ -216,9 +269,13 @@ Alle Fehler kommen als `application/problem+json`. Beispiel für einen verbotene
 
 | Status | Wann |
 |--------|------|
-| 400 | Validierungsfehler (Feld `fehler` mit einer deutschen Meldung pro Feld), ungültiges JSON, unbekannter Enum-Wert, ungültige UUID |
-| 404 | Antrag existiert nicht |
+| 400 | Validierungsfehler (Feld `fehler` mit einer deutschen Meldung pro Feld), ungültiges JSON, unbekannter Enum-Wert, ungültige UUID, ungültiges `If-Match` |
+| 401 | Kein oder ungültiges Token (falsche Signatur, falscher Aussteller, falsche Audience, abgelaufen) |
+| 403 | Angemeldet, aber die Rolle erlaubt die Aktion nicht |
+| 404 | Antrag existiert nicht **oder gehört einer anderen Hausbank** |
 | 409 | Statuswechsel im Zustandsautomaten nicht erlaubt, oder jemand anderes hat den Antrag gleichzeitig geändert (Optimistic Locking) |
+| 412 | `If-Match` veraltet (jemand hat den Antrag inzwischen geändert) |
+| 428 | `If-Match` fehlt bei einem Statuswechsel |
 | 422 | Bewilligung, obwohl nicht förderfähig (Feld `nichtErfuellteRegeln`), oder kein Tilgungsplan berechenbar |
 
 ---
@@ -238,6 +295,8 @@ Integrationstests (`*IT`, Failsafe) aus.
 | **Web-Slice-Tests** | `@WebMvcTest`, MockMvc | Ein Test je Controller: JSON-Format, Validierungsfehler (400), 404, 409, 422 |
 | **Spring-Kontext-Test** | `@SpringJUnitConfig` | `RegelRegistrierungTest`: findet Spring wirklich alle fünf Regeln? |
 | **Integrationstests** | `@SpringBootTest`, Testcontainers (PostgreSQL 16) | `AntragLebenszyklusIT`: anlegen → prüfen → bewilligen → Historie hat 2 Einträge; Rollback bei 422. `GleichzeitigeAenderungIT`: zweiter gleichzeitiger Statuswechsel scheitert, nichts wird überschrieben. `AntragRepositoryIT`: Flyway-Schema passt zu den Entities |
+
+| **Sicherheitstests** | `@WebMvcTest` mit echter Security-Kette, `@SpringBootTest` | `ZugriffsrechteIT`: **jede Rolle an jedem schreibenden Endpunkt** (verbotene Kombinationen liefern 403 und ändern nichts), 401 ohne Token, unbekannte Pfade und Methoden sind verboten, Sicherheits-Header. `JwtValidierungTest`: gefälschte Signatur, manipulierter Inhalt, falscher Aussteller, falsche Audience, abgelaufen und `alg=none` werden abgelehnt (mit echt signierten Test-Tokens). `JwtZuBenutzerKonverterTest`, `EntityTagTest`, `StatuswechselBerechtigungTest` |
 
 Die erwarteten Werte im Tilgungsplan-Test stammen **nicht** aus dem getesteten Code. Der Rechenweg
 steht als Kommentar im Test, und die Werte wurden zusätzlich unabhängig nachgerechnet.
@@ -398,15 +457,23 @@ Dies ist ein **Lern- und Portfolio-Projekt**. Es ist nicht für den Betrieb in e
 erhebt keinen Anspruch auf aufsichtsrechtliche Konformität. Alle Programme, Personen und Banken sind
 frei erfunden.
 
-Stand nach Meilenstein M7 (Fundament) fehlen noch:
+Stand nach Meilenstein M8 (Sicherheit) fehlen noch:
 
-- **Keine Anmeldung:** Alle Endpunkte sind offen.
-- **Bearbeiter ist fälschbar:** Das Feld `bearbeiter` kommt aus dem Request-Body.
-- **Audit-Log nur im Java-Code unveränderlich:** Die Datenbank selbst verhindert Änderungen noch nicht.
-  Das Anlegen eines Antrags wird nicht protokolliert.
-- **Sollzins vom Antragsteller:** Er wird im Request mitgeschickt, statt aus einem Förderprogramm zu kommen.
-- **Veraltete Daten im Browser:** `@Version` schützt nur gleichzeitige Transaktionen, nicht vor einem
-  alten Stand beim Client (ETag/If-Match fehlt).
+- **Audit-Log nur im Java-Code unveränderlich:** Die Datenbank selbst verhindert Änderungen noch nicht,
+  und es gibt keine Prüfkette. Das Anlegen eines Antrags wird nicht protokolliert (geplant M9).
+- **Sollzins vom Antragsteller:** Er wird im Request mitgeschickt, statt aus einem Förderprogramm zu kommen (M9).
+- **Kein Vier-Augen-Prinzip:** Wer geprüft hat, darf derzeit auch bewilligen (`sachbearbeiter-freigeber`
+  hat beide Rollen). Der Zwischenstatus „wartet auf Freigabe“ fehlt noch (M9).
+- **Kein Rate Limiting, keine Größenbegrenzung, kein CORS:** kommt in M10 bzw. mit dem Frontend (M11).
+- **IBAN und Auszahlung fehlen noch** (M10).
+- **Keycloak nur im Dev-Modus:** `start-dev`, H2-Datenbank, Demo-Passwörter, HTTP statt HTTPS. Für
+  echten Betrieb wäre ein gehärteter Identity Provider nötig. Der Passwort-Flow des Demo-Clients
+  ist nur für lokale Tests gedacht.
+- **Mandant = Keycloak-Gruppe:** Die Hausbank kommt aus einer Gruppe `hausbank-…` im Token. Ein Berater
+  ohne oder mit mehreren Gruppen wird abgewiesen. Eine fachliche Verwaltung von Hausbanken gibt es nicht.
+- **Keycloak-Anbindung nur manuell geprüft:** Der Realm wurde einmal gegen einen echten Keycloak 26.6
+  gestartet und die Tokens der Demo-Benutzer wurden inspiziert. Ein automatischer Test dafür fehlt noch;
+  die Token-Prüfung selbst ist mit selbst signierten Tokens getestet.
 - **Docker-Image nur in der CI gebaut:** Lokal war der Image-Bau in der Entwicklungsumgebung nicht
   möglich (Docker Hub Rate Limit, Container ohne Zugang zu Maven Central). In GitHub Actions wird das
   Image gebaut, mit Trivy gescannt und auf Nicht-Root geprüft (grün). Das Basis-Image enthielt
@@ -418,4 +485,4 @@ Stand nach Meilenstein M7 (Fundament) fehlen noch:
   Commit-Hashes. Bei `trivy-action` gab es 2026 einen Angriff auf Tags, daher ist dort eine
   geschützte Version (0.35.0) gewählt. Besser wäre Festnageln auf geprüfte Hashes.
 
-Diese Punkte sind für die Meilensteine M8 bis M10 geplant.
+Diese Punkte sind für die Meilensteine M9 bis M12 geplant.

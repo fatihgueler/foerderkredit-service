@@ -32,6 +32,10 @@ public class Antrag {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    /** Mandant: die Hausbank, die den Antrag gestellt hat. Wird nie geändert. */
+    @Column(name = "hausbank_id", nullable = false, updatable = false, length = 50)
+    private String hausbankId;
+
     @Column(name = "antragsteller_name", nullable = false, length = 200)
     private String antragstellerName;
 
@@ -93,7 +97,8 @@ public class Antrag {
     }
 
     /** Legt einen neuen Antrag im Status {@link AntragStatus#EINGEREICHT} an. */
-    public Antrag(String antragstellerName,
+    public Antrag(String hausbankId,
+                  String antragstellerName,
                   Rechtsform rechtsform,
                   Branche branche,
                   Bundesland bundesland,
@@ -104,6 +109,7 @@ public class Antrag {
                   int tilgungsfreieJahre,
                   BigDecimal sollzinsProzent,
                   String verwendungszweck) {
+        this.hausbankId = hausbankId;
         this.antragstellerName = antragstellerName;
         this.rechtsform = rechtsform;
         this.branche = branche;
@@ -139,6 +145,10 @@ public class Antrag {
 
     public UUID getId() {
         return id;
+    }
+
+    public String getHausbankId() {
+        return hausbankId;
     }
 
     public String getAntragstellerName() {
