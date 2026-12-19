@@ -7,6 +7,10 @@ on:
   push:
   pull_request:
 
+# Minimal nötige Rechte für den GITHUB_TOKEN (Standard-Verbot, Freigabe pro Job).
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,3 +27,11 @@ jobs:
 
       - name: Bauen und testen
         run: ./mvnw -B verify
+
+      # Die SBOM (CycloneDX) entsteht in der Phase "package" und steckt auch im JAR.
+      - name: SBOM (CycloneDX) hochladen
+        uses: actions/upload-artifact@v5
+        with:
+          name: sbom-cyclonedx
+          path: target/classes/META-INF/sbom/application.cdx.json
+          if-no-files-found: error

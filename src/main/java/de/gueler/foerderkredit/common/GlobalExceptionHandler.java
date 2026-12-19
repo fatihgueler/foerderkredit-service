@@ -1,6 +1,5 @@
 package de.gueler.foerderkredit.common;
 
-import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import de.gueler.foerderkredit.antrag.AntragNichtGefundenException;
 import de.gueler.foerderkredit.tilgung.TilgungsplanNichtBerechenbarException;
 import de.gueler.foerderkredit.workflow.NichtFoerderfaehigException;
@@ -11,7 +10,7 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.data.mapping.PropertyReferenceException;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -24,6 +23,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import tools.jackson.databind.exc.InvalidFormatException;
 
 /**
  * Zentrale Fehlerbehandlung für alle Controller.
@@ -70,7 +70,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
         if (ex.getCause() instanceof InvalidFormatException formatFehler
                 && !formatFehler.getPath().isEmpty()) {
-            String feld = formatFehler.getPath().get(formatFehler.getPath().size() - 1).getFieldName();
+            String feld = formatFehler.getPath().get(formatFehler.getPath().size() - 1).getPropertyName();
             detail = "Ungültiger Wert '" + formatFehler.getValue() + "' für das Feld '" + feld + "'.";
             Class<?> zieltyp = formatFehler.getTargetType();
             if (zieltyp != null && zieltyp.isEnum()) {

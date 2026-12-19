@@ -1,0 +1,8 @@
+.git
+.github
+.devcontainer
+target
+frontend/node_modules
+*.md
+.idea
+.vscode

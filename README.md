@@ -23,6 +23,9 @@ Portfolio-Projekt von Fatih Güler (Umschulung Fachinformatiker Anwendungsentwic
 - [Teststrategie](#teststrategie)
 - [Fachliche Entscheidungen](#fachliche-entscheidungen)
 - [Die fiktiven Förderregeln](#die-fiktiven-förderregeln)
+- [Container, CI und Sicherheitsscans](#container-ci-und-sicherheitsscans)
+- [Entwicklung mit KI](#entwicklung-mit-ki)
+- [Bekannte Grenzen](#bekannte-grenzen)
 
 ---
 
@@ -72,10 +75,24 @@ Alle Abhängigkeiten zeigen in eine Richtung, zum Paket `antrag`. Es gibt keine 
 
 ## Technik
 
-Java 21 · Spring Boot 3.5 (Web, Data JPA, Validation) · PostgreSQL 16 · Flyway · springdoc-openapi
-(Swagger-UI) · JUnit 5 · AssertJ · Mockito · Testcontainers · Docker Compose · GitHub Actions.
+Java 21 · Spring Boot 4.2 (Web MVC, Data JPA, Validation) · PostgreSQL 16 · Flyway ·
+springdoc-openapi 3 (Swagger-UI) · Spring Modulith (Modulgrenzen-Test) · JUnit 5 · AssertJ · Mockito ·
+Testcontainers 2 · Docker Compose · GitHub Actions · CycloneDX (SBOM).
 
-Bewusst **nicht** verwendet: Lombok, Spring Security, Frontend, Messaging/Caching.
+**Warum Spring Boot 4?** Spring Boot 3.5 hat seit dem 30.06.2026 keinen Open-Source-Support mehr
+(letzte Version 3.5.16). Das Projekt wurde deshalb auf die aktuelle stabile 4er-Version gehoben.
+Änderungen dabei: modulare Starter (`webmvc`, `flyway`), Jackson 3 (Paket `tools.jackson`),
+Testcontainers 2 und verschobene Test-Annotationen (`@WebMvcTest` u. a.). Die Tests selbst
+blieben inhaltlich unverändert, nur Imports wurden angepasst.
+
+### Bewusst nicht verwendet
+
+- **Lombok**: Records und IDE-Generierung genügen, der Code bleibt ohne Plugin lesbar.
+- **Spring Security / Anmeldung**: noch nicht eingebaut (siehe [Bekannte Grenzen](#bekannte-grenzen)).
+  Alle Endpunkte sind derzeit offen.
+- **Frontend**: das Projekt ist bisher ein reines REST-Backend.
+- **Messaging (Kafka u. Ä.) und Caching**: nicht nötig, der Umfang bleibt bewusst klein.
+- **Microservices**: Das Projekt bleibt ein modularer Monolith. Die Modulgrenzen prüft ein Test.
 
 ---
 
@@ -331,3 +348,74 @@ wird also gespeichert, ist aber nicht förderfähig.
 | `LaufzeitRegel` | Laufzeit 2 bis 20 Jahre, höchstens 3 tilgungsfreie Jahre, tilgungsfreie Jahre kleiner als die Laufzeit |
 
 Ein Antrag ist förderfähig, wenn **alle** Regeln erfüllt sind.
+
+---
+
+## Container, CI und Sicherheitsscans
+
+**Container:** Das `Dockerfile` baut mehrstufig (Maven-Image zum Bauen, nur JRE zum Ausführen) und
+startet die Anwendung als **Nicht-Root-Benutzer** (UID 10001). Zugangsdaten kommen nur über
+Umgebungsvariablen (`DB_URL`, `DB_USER`, `DB_PASSWORD`), nicht aus dem Image.
+
+```bash
+docker build -t foerderkredit-service .
+```
+
+**GitHub Actions** (`.github/workflows/`):
+
+| Workflow | Inhalt |
+|----------|--------|
+| `ci.yml` | `./mvnw verify` (alle Tests inkl. Testcontainers), SBOM im Format CycloneDX als Artefakt |
+| `codeql.yml` | Statische Codeanalyse mit CodeQL (bei Pull Requests, auf `main` und wöchentlich) |
+| `sicherheitsscans.yml` | Secret-Scan (gitleaks), Abhängigkeits-Scan (Trivy auf `pom.xml`), Dependency Review bei Pull Requests, Image-Scan (Trivy) und Prüfung, dass der Container nicht als root läuft |
+
+**Modulgrenzen:** `ModulgrenzenTest` nutzt Spring Modulith. Jedes Paket unter
+`de.gueler.foerderkredit` ist ein Modul. Der Test schlägt fehl bei Zyklen zwischen Modulen.
+
+**Entwicklungsumgebung:** `.devcontainer/` richtet in GitHub Codespaces JDK 21 und Docker ein,
+sodass auch ohne lokale Installation gebaut und getestet werden kann.
+
+---
+
+## Entwicklung mit KI
+
+Dieses Projekt wurde mit Unterstützung von Claude Code (KI-Assistent von Anthropic) entwickelt.
+Die KI schreibt Code, Tests und Dokumentation nach meinen Vorgaben (siehe `CLAUDE.md`).
+Verantwortlich für Auswahl, Prüfung und Verständnis bin ich.
+
+{{VON MIR AUSZUFÜLLEN: wie ich den Code geprüft habe, z. B. Code-Review jeder Änderung, eigene
+Tests nachvollzogen, Rechenbeispiele unabhängig nachgerechnet, Fragen in LERNNOTIZEN.md beantwortet}}
+
+Regeln, die ich der KI mitgebe: Tests werden nie gelöscht oder abgeschwächt, um einen Build grün zu
+machen; Messwerte und Testzahlen stammen nur aus echten Läufen; pro Meilenstein ein Branch und ein
+Pull Request, den ich selbst prüfe und mergen.
+
+---
+
+## Bekannte Grenzen
+
+Dies ist ein **Lern- und Portfolio-Projekt**. Es ist nicht für den Betrieb in einer Bank gedacht und
+erhebt keinen Anspruch auf aufsichtsrechtliche Konformität. Alle Programme, Personen und Banken sind
+frei erfunden.
+
+Stand nach Meilenstein M7 (Fundament) fehlen noch:
+
+- **Keine Anmeldung:** Alle Endpunkte sind offen.
+- **Bearbeiter ist fälschbar:** Das Feld `bearbeiter` kommt aus dem Request-Body.
+- **Audit-Log nur im Java-Code unveränderlich:** Die Datenbank selbst verhindert Änderungen noch nicht.
+  Das Anlegen eines Antrags wird nicht protokolliert.
+- **Sollzins vom Antragsteller:** Er wird im Request mitgeschickt, statt aus einem Förderprogramm zu kommen.
+- **Veraltete Daten im Browser:** `@Version` schützt nur gleichzeitige Transaktionen, nicht vor einem
+  alten Stand beim Client (ETag/If-Match fehlt).
+- **Docker-Image nur in der CI gebaut:** Lokal war der Image-Bau in der Entwicklungsumgebung nicht
+  möglich (Docker Hub Rate Limit, Container ohne Zugang zu Maven Central). In GitHub Actions wird das
+  Image gebaut, mit Trivy gescannt und auf Nicht-Root geprüft (grün). Das Basis-Image enthielt
+  Schwachstellen (glibc, shadow, ein Go-Programm), die das Dockerfile jetzt durch Updates bzw.
+  Entfernen behebt. Neue Funde sind jederzeit möglich, deshalb läuft der Scan auch wöchentlich.
+- **Dependency Review erfordert Einstellung:** Der Job schlägt fehl, solange im Repository der
+  "Dependency graph" nicht aktiviert ist (Settings > Advanced Security).
+- **Action-Versionen nicht festgenagelt:** Die GitHub Actions sind über Tags eingebunden, nicht über
+  Commit-Hashes. Bei `trivy-action` gab es 2026 einen Angriff auf Tags, daher ist dort eine
+  geschützte Version (0.35.0) gewählt. Besser wäre Festnageln auf geprüfte Hashes.
+
+Diese Punkte sind für die Meilensteine M8 bis M10 geplant.
