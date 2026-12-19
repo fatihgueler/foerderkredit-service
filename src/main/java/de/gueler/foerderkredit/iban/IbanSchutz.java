@@ -109,6 +109,23 @@ public class IbanSchutz {
         }
     }
 
+    /**
+     * Fingerabdruck einer IBAN (HMAC-SHA-256 mit dem aktuellen Schlüssel), z. B. um zu erkennen, ob zwei
+     * Anfragen dieselbe IBAN enthalten, ohne die IBAN selbst zu speichern. Ohne den Schlüssel nicht
+     * umkehrbar oder per Durchprobieren erratbar.
+     */
+    public String fingerabdruck(String iban) {
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(schluessel.get(aktuelleVersion).getEncoded(), "HmacSHA256"));
+            mac.update("iban-fingerabdruck-v1:".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(
+                    mac.doFinal(normalisiere(iban).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Fingerabdruck konnte nicht berechnet werden", e);
+        }
+    }
+
     /** Entfernt Leerzeichen und macht Großbuchstaben. */
     public static String normalisiere(String iban) {
         return iban == null ? "" : iban.replace(" ", "").toUpperCase(Locale.ROOT);

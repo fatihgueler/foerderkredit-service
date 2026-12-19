@@ -2,6 +2,7 @@ package de.gueler.foerderkredit.antrag;
 
 import org.springframework.transaction.annotation.Propagation;
 import de.gueler.foerderkredit.iban.IbanSchutz;
+import de.gueler.foerderkredit.idempotenz.IdempotenzService;
 import de.gueler.foerderkredit.sicherheit.Benutzer;
 import de.gueler.foerderkredit.sicherheit.KeineBerechtigungException;
 import de.gueler.foerderkredit.programm.Foerderprogramm;
@@ -23,19 +24,66 @@ public class AntragService {
     private final FoerderprogrammService foerderprogrammService;
     private final ApplicationEventPublisher ereignisse;
     private final IbanSchutz ibanSchutz;
+    private final IdempotenzService idempotenz;
 
     // Konstruktor-Injection: Spring übergibt das Repository. Kein @Autowired nötig,
     // wenn es nur einen Konstruktor gibt. Das Feld kann dadurch final sein.
     public AntragService(AntragRepository antragRepository, FoerderprogrammService foerderprogrammService,
-                         ApplicationEventPublisher ereignisse, IbanSchutz ibanSchutz) {
+                         ApplicationEventPublisher ereignisse, IbanSchutz ibanSchutz,
+                         IdempotenzService idempotenz) {
         this.antragRepository = antragRepository;
         this.foerderprogrammService = foerderprogrammService;
         this.ereignisse = ereignisse;
         this.ibanSchutz = ibanSchutz;
+        this.idempotenz = idempotenz;
     }
 
+    /** Antwort von {@link #anlegen(AntragAnlegenRequest, Benutzer, String)}: der Antrag und ob es eine Wiederholung war. */
+    public record AnlegeErgebnis(AntragResponse antrag, boolean wiederholung) {
+    }
+
+    private static final String OPERATION_ANLEGEN = "ANTRAG_ANLEGEN";
+
+    /** Anlegen ohne Idempotency-Key (z. B. für Tests und interne Aufrufe). */
     @Transactional
     public AntragResponse anlegen(AntragAnlegenRequest request, Benutzer benutzer) {
+        return legeAn(request, benutzer);
+    }
+
+    /**
+     * Anlegen mit optionalem Idempotency-Key. Wiederholt der Client dieselbe Anfrage mit demselben Schlüssel
+     * (auch gleichzeitig), entsteht genau EIN Antrag; jede Wiederholung bekommt denselben Antrag zurück.
+     */
+    @Transactional
+    public AnlegeErgebnis anlegen(AntragAnlegenRequest request, Benutzer benutzer, String idempotencyKeyHeader) {
+        var schluessel = idempotenz.pruefeSchluessel(idempotencyKeyHeader, false);
+        if (schluessel.isEmpty()) {
+            return new AnlegeErgebnis(legeAn(request, benutzer), false);
+        }
+        var reservierung = idempotenz.reserviere(benutzer.kennung(), OPERATION_ANLEGEN, schluessel.get(),
+                inhaltFuerFingerabdruck(request));
+        if (!reservierung.neu()) {
+            Antrag vorhanden = antragRepository.findById(reservierung.vorhandeneErgebnisId())
+                    .orElseThrow(() -> new AntragNichtGefundenException(reservierung.vorhandeneErgebnisId()));
+            return new AnlegeErgebnis(AntragResponse.von(vorhanden), true);
+        }
+        AntragResponse neu = legeAn(request, benutzer);
+        idempotenz.schliesseAb(benutzer.kennung(), OPERATION_ANLEGEN, schluessel.get(), neu.id());
+        return new AnlegeErgebnis(neu, false);
+    }
+
+    /** Inhalt der Anfrage für den Fingerabdruck. Die IBAN geht nur als HMAC ein, nie im Klartext. */
+    private String inhaltFuerFingerabdruck(AntragAnlegenRequest r) {
+        return String.join("|", r.antragstellerName(), String.valueOf(r.rechtsform()), String.valueOf(r.branche()),
+                String.valueOf(r.bundesland()), String.valueOf(r.mitarbeiterAnzahl()),
+                r.jahresumsatz().stripTrailingZeros().toPlainString(),
+                r.kreditbetrag().stripTrailingZeros().toPlainString(),
+                String.valueOf(r.laufzeitJahre()), String.valueOf(r.tilgungsfreieJahre()),
+                r.foerderprogramm(), r.verwendungszweck(),
+                r.iban() == null || r.iban().isBlank() ? "-" : ibanSchutz.fingerabdruck(r.iban()));
+    }
+
+    private AntragResponse legeAn(AntragAnlegenRequest request, Benutzer benutzer) {
         // Die Hausbank kommt aus dem Token, nie aus dem Request.
         if (benutzer.hausbankId() == null) {
             throw new KeineBerechtigungException("Anträge können nur für eine Hausbank angelegt werden.");

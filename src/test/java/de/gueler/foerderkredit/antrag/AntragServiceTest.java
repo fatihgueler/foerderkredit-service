@@ -43,6 +43,8 @@ class AntragServiceTest {
 
     @Mock
     private de.gueler.foerderkredit.iban.IbanSchutz ibanSchutz;
+    @Mock
+    private de.gueler.foerderkredit.idempotenz.IdempotenzService idempotenzService;
     @InjectMocks
     private AntragService antragService;
 

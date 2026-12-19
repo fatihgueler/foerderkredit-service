@@ -4,6 +4,9 @@ import de.gueler.foerderkredit.antrag.AntragNichtGefundenException;
 import de.gueler.foerderkredit.antrag.UngueltigerIfMatchException;
 import de.gueler.foerderkredit.antrag.VeralteteVersionException;
 import de.gueler.foerderkredit.antrag.VorbedingungFehltException;
+import de.gueler.foerderkredit.idempotenz.IdempotenzKonfliktException;
+import de.gueler.foerderkredit.idempotenz.IdempotenzSchluesselFehltException;
+import de.gueler.foerderkredit.idempotenz.UngueltigerIdempotenzSchluesselException;
 import de.gueler.foerderkredit.sicherheit.KeineBerechtigungException;
 import de.gueler.foerderkredit.tilgung.TilgungsplanNichtBerechenbarException;
 import de.gueler.foerderkredit.workflow.NichtFoerderfaehigException;
@@ -184,6 +187,30 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail behandleIfMatchFehlt(VorbedingungFehltException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_REQUIRED, ex.getMessage());
         problem.setTitle("If-Match erforderlich");
+        return problem;
+    }
+
+    /** 428: Diese Operation braucht den Header Idempotency-Key. */
+    @ExceptionHandler(IdempotenzSchluesselFehltException.class)
+    public ProblemDetail behandleIdempotenzSchluesselFehlt(IdempotenzSchluesselFehltException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_REQUIRED, ex.getMessage());
+        problem.setTitle("Idempotency-Key erforderlich");
+        return problem;
+    }
+
+    /** 400: Der Idempotency-Key hat kein gültiges Format. */
+    @ExceptionHandler(UngueltigerIdempotenzSchluesselException.class)
+    public ProblemDetail behandleUngueltigenIdempotenzSchluessel(UngueltigerIdempotenzSchluesselException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Ungültiger Idempotency-Key");
+        return problem;
+    }
+
+    /** 422: Derselbe Idempotency-Key, aber eine andere Anfrage. */
+    @ExceptionHandler(IdempotenzKonfliktException.class)
+    public ProblemDetail behandleIdempotenzKonflikt(IdempotenzKonfliktException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Idempotency-Key bereits mit anderer Anfrage verwendet");
         return problem;
     }
 

@@ -64,7 +64,8 @@ class AntragControllerTest {
     @Test
     void legtGueltigenAntragAnUndAntwortetMit201UndLocationHeader() throws Exception {
         UUID id = UUID.randomUUID();
-        when(antragService.anlegen(any(), any(Benutzer.class))).thenReturn(beispielAntwort(id));
+        when(antragService.anlegen(any(), any(Benutzer.class), any()))
+                .thenReturn(new AntragService.AnlegeErgebnis(beispielAntwort(id), false));
 
         mockMvc.perform(post("/api/antraege")
                         .with(authentication(TestBenutzer.berater("hausbank-nord")))

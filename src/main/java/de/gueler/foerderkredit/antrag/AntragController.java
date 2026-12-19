@@ -3,6 +3,7 @@ package de.gueler.foerderkredit.antrag;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import de.gueler.foerderkredit.sicherheit.Benutzer;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -43,15 +45,29 @@ public class AntragController {
     @ApiResponse(responseCode = "400", description = "Validierungsfehler; Feld 'fehler' enthält eine Meldung pro Feld",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    public ResponseEntity<AntragResponse> anlegen(@Valid @RequestBody AntragAnlegenRequest request,
-                                                  @AuthenticationPrincipal Benutzer benutzer) {
-        AntragResponse angelegt = antragService.anlegen(request, benutzer);
+    @ApiResponse(responseCode = "422", description = "Förderprogramm-Grenzen verletzt, oder derselbe Idempotency-Key "
+            + "wurde mit einer anderen Anfrage verwendet",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<AntragResponse> anlegen(
+            @Valid @RequestBody AntragAnlegenRequest request,
+            @AuthenticationPrincipal Benutzer benutzer,
+            @Parameter(description = "Optional. Eindeutige ID (z. B. UUID) je Anfrage; bei einer Wiederholung "
+                    + "mit demselben Schlüssel wird kein zweiter Antrag angelegt, sondern der erste zurückgegeben "
+                    + "(Antwort-Header Idempotency-Replayed: true).")
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        AntragService.AnlegeErgebnis ergebnis = antragService.anlegen(request, benutzer, idempotencyKey);
+        AntragResponse angelegt = ergebnis.antrag();
         // 201 Created mit Location-Header, der auf den neuen Antrag zeigt.
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
                 .buildAndExpand(angelegt.id())
                 .toUri();
-        return ResponseEntity.created(location).eTag(EntityTag.fuer(angelegt.version())).body(angelegt);
+        ResponseEntity.BodyBuilder antwort = ResponseEntity.created(location).eTag(EntityTag.fuer(angelegt.version()));
+        if (ergebnis.wiederholung()) {
+            antwort.header("Idempotency-Replayed", "true");
+        }
+        return antwort.body(angelegt);
     }
 
     @GetMapping("/{id}")
