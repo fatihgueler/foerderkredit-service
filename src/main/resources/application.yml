@@ -45,6 +45,8 @@ foerderkredit:
     audience: ${API_AUDIENCE:foerderkredit-api}
     # Swagger-UI ohne Anmeldung erreichbar machen: nur lokal, nur Profil "demo".
     swagger-offen: false
+    # Browser-Herkünfte, die die API aufrufen dürfen (CORS). Nur genaue Adressen, nie "*". Mehrere: Komma.
+    cors-origins: ${CORS_ORIGINS:http://localhost:5173}
 
   # Audit-Kette: Der Schlüssel für die HMACs steht NICHT in der Datenbank und nicht im Repository.
   # Er muss als Umgebungsvariable gesetzt sein (mindestens 32 Zeichen), z. B.:
