@@ -29,11 +29,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final RateLimitService service;
     private final BegrenzungsEinstellungen einstellungen;
     private final JsonMapper jsonMapper;
+    private final io.micrometer.core.instrument.MeterRegistry metriken;
 
-    public RateLimitFilter(RateLimitService service, BegrenzungsEinstellungen einstellungen, JsonMapper jsonMapper) {
+    public RateLimitFilter(RateLimitService service, BegrenzungsEinstellungen einstellungen, JsonMapper jsonMapper,
+                           io.micrometer.core.instrument.MeterRegistry metriken) {
         this.service = service;
         this.einstellungen = einstellungen;
         this.jsonMapper = jsonMapper;
+        this.metriken = metriken;
     }
 
     @Override
@@ -66,6 +69,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         RateLimitService.Entscheidung entscheidung = service.pruefe(schluessel, limit);
         response.setHeader("X-RateLimit-Limit", String.valueOf(limit));
         if (!entscheidung.erlaubt()) {
+            if (metriken != null) {
+                metriken.counter("foerderkredit.ratelimit.abgelehnt", "art", angemeldet ? "benutzer" : "anonym").increment();
+            }
             response.setHeader("Retry-After", String.valueOf(entscheidung.sekundenBisZurueckgesetzt()));
             ProblemAntwort.schreibe(jsonMapper, request, response, HttpStatus.TOO_MANY_REQUESTS, "Zu viele Anfragen",
                     "Das Anfragelimit ist erreicht. Bitte in " + entscheidung.sekundenBisZurueckgesetzt()

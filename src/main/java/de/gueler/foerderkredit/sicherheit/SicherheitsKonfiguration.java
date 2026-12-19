@@ -94,6 +94,22 @@ public class SicherheitsKonfiguration {
         return http.build();
     }
 
+    /**
+     * Health und Metriken auf dem Management-Port (Standard 8081), ohne Token: Der Port ist nur für den
+     * Betrieb gedacht und wird nicht veröffentlicht (nicht im Compose-Setup, nicht über den Proxy). Auf dem
+     * API-Port 8080 trifft dieser Matcher nie zu, dort bleibt {@code /actuator} gesperrt.
+     */
+    @Bean
+    @Order(0)
+    SecurityFilterChain betriebsKette(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher(org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest.toAnyEndpoint())
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(sitzung -> sitzung.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(regeln -> regeln.anyRequest().permitAll());
+        return http.build();
+    }
+
     /** Erlaubt Aufrufe aus dem Browser nur von den genannten Herkünften, mit genau den nötigen Headern. */
     static org.springframework.web.cors.CorsConfigurationSource corsQuelle(java.util.List<String> origins) {
         org.springframework.web.cors.CorsConfiguration konfig = new org.springframework.web.cors.CorsConfiguration();
@@ -116,11 +132,13 @@ public class SicherheitsKonfiguration {
                                  SicherheitsEinstellungen sicherheit,
                                  ObjectProvider<RateLimitService> rateLimitService,
                                  ObjectProvider<BegrenzungsEinstellungen> begrenzung,
+                                 ObjectProvider<io.micrometer.core.instrument.MeterRegistry> metriken,
                                  JsonMapper jsonMapper) throws Exception {
         // Das Rate Limit gehört NACH die Token-Prüfung (erst dann kennt man den Benutzer). In reinen
         // Web-Slice-Tests gibt es den Zähler-Service nicht; dann entfällt der Filter.
         rateLimitService.ifAvailable(service -> http.addFilterAfter(
-                new RateLimitFilter(service, begrenzung.getObject(), jsonMapper), BearerTokenAuthenticationFilter.class));
+                new RateLimitFilter(service, begrenzung.getObject(), jsonMapper,
+                        metriken.getIfAvailable()), BearerTokenAuthenticationFilter.class));
         http
                 // CORS: nur die konfigurierten Herkünfte; die Preflight-Anfrage (OPTIONS) beantwortet dieser Filter
                 // VOR der Anmeldung, weil Browser sie ohne Token senden.
