@@ -1,0 +1,277 @@
+{
+  "realm": "foerderkredit",
+  "displayName": "DEMO: Fiktive Foerderbank (alle Daten erfunden)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+      {
+        "name": "HAUSBANK_BERATER",
+        "description": "Hausbank: Antraege stellen und eigene Antraege lesen"
+      },
+      {
+        "name": "FOERDERBANK_SACHBEARBEITER",
+        "description": "Foerderbank: Antraege pruefen"
+      },
+      {
+        "name": "FOERDERBANK_FREIGEBER",
+        "description": "Foerderbank: Antraege freigeben"
+      },
+      {
+        "name": "REVISOR",
+        "description": "Nur lesen, inklusive Audit"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "hausbank-nord"
+    },
+    {
+      "name": "hausbank-sued"
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "foerderkredit-api",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-foerderkredit-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "foerderkredit-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "hausbank-gruppen",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "realm-rollen",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "benutzername",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "subject",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "foerderkredit-frontend",
+      "name": "Frontend (OIDC Authorization Code Flow mit PKCE)",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/*"
+      },
+      "defaultClientScopes": [
+        "foerderkredit-api"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "foerderkredit-demo-cli",
+      "name": "NUR DEMO: Token per Passwort fuer curl und Tests",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "defaultClientScopes": [
+        "foerderkredit-api"
+      ],
+      "optionalClientScopes": []
+    }
+  ],
+  "users": [
+    {
+      "username": "berater-nord",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Bernd",
+      "lastName": "Nordmann",
+      "email": "berater-nord@foerderkredit.example",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-passwort",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "HAUSBANK_BERATER"
+      ],
+      "groups": [
+        "hausbank-nord"
+      ]
+    },
+    {
+      "username": "berater-sued",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Susanne",
+      "lastName": "Suedmann",
+      "email": "berater-sued@foerderkredit.example",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-passwort",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "HAUSBANK_BERATER"
+      ],
+      "groups": [
+        "hausbank-sued"
+      ]
+    },
+    {
+      "username": "sachbearbeiter",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Sabine",
+      "lastName": "Pruefer",
+      "email": "sachbearbeiter@foerderkredit.example",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-passwort",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "FOERDERBANK_SACHBEARBEITER"
+      ],
+      "groups": []
+    },
+    {
+      "username": "freigeber",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Frank",
+      "lastName": "Freigeber",
+      "email": "freigeber@foerderkredit.example",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-passwort",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "FOERDERBANK_FREIGEBER"
+      ],
+      "groups": []
+    },
+    {
+      "username": "sachbearbeiter-freigeber",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Doris",
+      "lastName": "Doppelrolle",
+      "email": "sachbearbeiter-freigeber@foerderkredit.example",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-passwort",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "FOERDERBANK_SACHBEARBEITER",
+        "FOERDERBANK_FREIGEBER"
+      ],
+      "groups": []
+    },
+    {
+      "username": "revisor",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Rainer",
+      "lastName": "Revisor",
+      "email": "revisor@foerderkredit.example",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-passwort",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "REVISOR"
+      ],
+      "groups": []
+    }
+  ]
+}

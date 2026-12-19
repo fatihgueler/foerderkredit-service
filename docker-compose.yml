@@ -1,5 +1,8 @@
-# PostgreSQL 16 für die lokale Entwicklung.
+# PostgreSQL 16 und Keycloak (Anmeldung) für die lokale Entwicklung.
 # Start: docker compose up -d   |   Stopp: docker compose down
+#
+# ACHTUNG: Alles hier sind DEMO-Zugangsdaten nur für die lokale Entwicklung (admin/admin,
+# foerderkredit/foerderkredit, Demo-Benutzer mit "demo-passwort"). Niemals so betreiben!
 services:
   postgres:
     image: postgres:16
@@ -17,6 +20,22 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Keycloak 26 im Entwicklungsmodus (start-dev: HTTP, interne Datenbank, KEIN Produktivbetrieb).
+  # Das Realm "foerderkredit" mit Demo-Benutzern wird beim ersten Start importiert.
+  # Admin-Konsole: http://localhost:8180  (DEMO-Login admin / admin)
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.6
+    container_name: foerderkredit-keycloak
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HTTP_PORT: 8180
+    ports:
+      - "8180:8180"
+    volumes:
+      - ./keycloak/foerderkredit-realm.json:/opt/keycloak/data/import/foerderkredit-realm.json:ro
 
 volumes:
   postgres-daten:
