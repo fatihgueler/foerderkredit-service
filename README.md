@@ -296,7 +296,7 @@ Integrationstests (`*IT`, Failsafe) aus.
 | **Spring-Kontext-Test** | `@SpringJUnitConfig` | `RegelRegistrierungTest`: findet Spring wirklich alle fünf Regeln? |
 | **Integrationstests** | `@SpringBootTest`, Testcontainers (PostgreSQL 16) | `AntragLebenszyklusIT`: anlegen → prüfen → bewilligen → Historie hat 2 Einträge; Rollback bei 422. `GleichzeitigeAenderungIT`: zweiter gleichzeitiger Statuswechsel scheitert, nichts wird überschrieben. `AntragRepositoryIT`: Flyway-Schema passt zu den Entities |
 
-| **Sicherheitstests** | `@WebMvcTest` mit echter Security-Kette, `@SpringBootTest` | `ZugriffsrechteIT`: **jede Rolle an jedem schreibenden Endpunkt** (verbotene Kombinationen liefern 403 und ändern nichts), 401 ohne Token, unbekannte Pfade und Methoden sind verboten, Sicherheits-Header. `JwtValidierungTest`: gefälschte Signatur, manipulierter Inhalt, falscher Aussteller, falsche Audience, abgelaufen und `alg=none` werden abgelehnt (mit echt signierten Test-Tokens). `JwtZuBenutzerKonverterTest`, `EntityTagTest`, `StatuswechselBerechtigungTest` |
+| **Sicherheitstests** | `@WebMvcTest` mit echter Security-Kette, `@SpringBootTest` | `ZugriffsrechteIT`: **jede Rolle an jedem schreibenden Endpunkt** (verbotene Kombinationen liefern 403 und ändern nichts), 401 ohne Token, unbekannte Pfade und Methoden sind verboten, Sicherheits-Header. `JwtValidierungTest`: gefälschte Signatur, manipulierter Inhalt, falscher Aussteller, falsche Audience, abgelaufen und `alg=none` werden abgelehnt (mit echt signierten Test-Tokens). `JwtZuBenutzerKonverterTest`, `EntityTagTest`, `StatuswechselBerechtigungTest`. `KeycloakAnmeldungIT`: startet einen **echten Keycloak 26.6** mit dem Realm aus `keycloak/`, holt echte Tokens aller Demo-Rollen und prüft Mandantentrennung, Rollen und eine gefälschte Signatur (dauert ca. 1 Minute) |
 
 Die erwarteten Werte im Tilgungsplan-Test stammen **nicht** aus dem getesteten Code. Der Rechenweg
 steht als Kommentar im Test, und die Werte wurden zusätzlich unabhängig nachgerechnet.
@@ -442,8 +442,19 @@ Dieses Projekt wurde mit Unterstützung von Claude Code (KI-Assistent von Anthro
 Die KI schreibt Code, Tests und Dokumentation nach meinen Vorgaben (siehe `CLAUDE.md`).
 Verantwortlich für Auswahl, Prüfung und Verständnis bin ich.
 
-{{VON MIR AUSZUFÜLLEN: wie ich den Code geprüft habe, z. B. Code-Review jeder Änderung, eigene
-Tests nachvollzogen, Rechenbeispiele unabhängig nachgerechnet, Fragen in LERNNOTIZEN.md beantwortet}}
+Claude Code hat den Code geschrieben, ich habe die Arbeit gesteuert und entschieden, was in `main`
+kommt. Dafür gibt es feste Regeln (`CLAUDE.md`): Tests werden nie gelöscht oder abgeschwächt, Zahlen
+stammen nur aus echten Läufen, pro Meilenstein ein Pull Request, den ich selbst mergen muss.
+
+Was sich nachprüfen lässt: Jeder Pull Request nennt die echten Testzahlen, begründet jede Änderung an
+bestehenden Tests und listet offene Punkte. Die Tilgungsplan-Werte im Test sind von Hand nachgerechnet.
+Bei den Sicherheitstests wurde eine Regel absichtlich kaputt gemacht (`denyAll` zu `permitAll`), und die
+Tests wurden rot. Die CI prüft zusätzlich mit CodeQL, gitleaks und Trivy. Eine CodeQL-Meldung zur
+abgeschalteten CSRF-Prüfung musste ich bewusst bewerten (die API nutzt nur Bearer-Token, keine Cookies).
+
+Ich bin Fachinformatiker für Anwendungsentwicklung und lerne Java und Spring noch. Deshalb steht in
+`LERNNOTIZEN.md` zu jedem Meilenstein eine einfache Erklärung mit Vergleich zu C#/.NET oder TypeScript
+und fünf Interviewfragen. Fehler im Code sind trotzdem möglich.
 
 Regeln, die ich der KI mitgebe: Tests werden nie gelöscht oder abgeschwächt, um einen Build grün zu
 machen; Messwerte und Testzahlen stammen nur aus echten Läufen; pro Meilenstein ein Branch und ein
@@ -471,9 +482,6 @@ Stand nach Meilenstein M8 (Sicherheit) fehlen noch:
   ist nur für lokale Tests gedacht.
 - **Mandant = Keycloak-Gruppe:** Die Hausbank kommt aus einer Gruppe `hausbank-…` im Token. Ein Berater
   ohne oder mit mehreren Gruppen wird abgewiesen. Eine fachliche Verwaltung von Hausbanken gibt es nicht.
-- **Keycloak-Anbindung nur manuell geprüft:** Der Realm wurde einmal gegen einen echten Keycloak 26.6
-  gestartet und die Tokens der Demo-Benutzer wurden inspiziert. Ein automatischer Test dafür fehlt noch;
-  die Token-Prüfung selbst ist mit selbst signierten Tokens getestet.
 - **Docker-Image nur in der CI gebaut:** Lokal war der Image-Bau in der Entwicklungsumgebung nicht
   möglich (Docker Hub Rate Limit, Container ohne Zugang zu Maven Central). In GitHub Actions wird das
   Image gebaut, mit Trivy gescannt und auf Nicht-Root geprüft (grün). Das Basis-Image enthielt
