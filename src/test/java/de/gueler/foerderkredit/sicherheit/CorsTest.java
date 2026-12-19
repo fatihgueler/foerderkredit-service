@@ -37,7 +37,7 @@ class CorsTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
                 .andExpect(header().string("Access-Control-Allow-Headers",
-                        org.hamcrest.Matchers.equalToIgnoringCase("authorization,if-match,idempotency-key")));
+                        org.hamcrest.Matchers.equalToIgnoringCase("authorization, if-match, idempotency-key")));
     }
 
     @Test
