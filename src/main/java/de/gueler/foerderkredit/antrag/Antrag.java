@@ -77,6 +77,17 @@ public class Antrag {
     @Column(name = "verwendungszweck", nullable = false, length = 500)
     private String verwendungszweck;
 
+    /** Verschlüsselte IBAN (AES-256-GCM, siehe IbanSchutz). Nie im Klartext gespeichert, nie ausgegeben. */
+    @Column(name = "iban_verschluesselt")
+    private byte[] ibanVerschluesselt;
+
+    @Column(name = "iban_schluessel_version")
+    private Integer ibanSchluesselVersion;
+
+    /** Nur die maskierte IBAN darf angezeigt oder geloggt werden. */
+    @Column(name = "iban_maske", length = 50)
+    private String ibanMaske;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private AntragStatus status;
@@ -145,6 +156,14 @@ public class Antrag {
         this.geaendertAm = jetzt();
     }
 
+    /** Hinterlegt die bereits verschlüsselte IBAN. Die Verschlüsselung passiert vorher (IbanSchutz). */
+    public void hinterlegeIban(byte[] verschluesselt, int schluesselVersion, String maske) {
+        this.ibanVerschluesselt = verschluesselt;
+        this.ibanSchluesselVersion = schluesselVersion;
+        this.ibanMaske = maske;
+        this.geaendertAm = jetzt();
+    }
+
     /** PostgreSQL speichert Zeitstempel auf Mikrosekunden genau, daher schneiden wir hier ab. */
     private static Instant jetzt() {
         return Instant.now().truncatedTo(ChronoUnit.MICROS);
@@ -204,6 +223,18 @@ public class Antrag {
 
     public String getVerwendungszweck() {
         return verwendungszweck;
+    }
+
+    public byte[] getIbanVerschluesselt() {
+        return ibanVerschluesselt;
+    }
+
+    public Integer getIbanSchluesselVersion() {
+        return ibanSchluesselVersion;
+    }
+
+    public String getIbanMaske() {
+        return ibanMaske;
     }
 
     public AntragStatus getStatus() {

@@ -1,6 +1,7 @@
 package de.gueler.foerderkredit.antrag;
 
 import org.springframework.transaction.annotation.Propagation;
+import de.gueler.foerderkredit.iban.IbanSchutz;
 import de.gueler.foerderkredit.sicherheit.Benutzer;
 import de.gueler.foerderkredit.sicherheit.KeineBerechtigungException;
 import de.gueler.foerderkredit.programm.Foerderprogramm;
@@ -21,14 +22,16 @@ public class AntragService {
     private final AntragRepository antragRepository;
     private final FoerderprogrammService foerderprogrammService;
     private final ApplicationEventPublisher ereignisse;
+    private final IbanSchutz ibanSchutz;
 
     // Konstruktor-Injection: Spring übergibt das Repository. Kein @Autowired nötig,
     // wenn es nur einen Konstruktor gibt. Das Feld kann dadurch final sein.
     public AntragService(AntragRepository antragRepository, FoerderprogrammService foerderprogrammService,
-                         ApplicationEventPublisher ereignisse) {
+                         ApplicationEventPublisher ereignisse, IbanSchutz ibanSchutz) {
         this.antragRepository = antragRepository;
         this.foerderprogrammService = foerderprogrammService;
         this.ereignisse = ereignisse;
+        this.ibanSchutz = ibanSchutz;
     }
 
     @Transactional
@@ -58,6 +61,11 @@ public class AntragService {
                 programm.getZinssatzProzent(),
                 request.verwendungszweck());
         Antrag gespeichert = antragRepository.save(antrag);
+        if (request.iban() != null && !request.iban().isBlank()) {
+            // Erst nach save(): Die Antrags-ID ist Teil der Verschlüsselung (AAD).
+            IbanSchutz.Verschluesselt v = ibanSchutz.verschluessele(request.iban(), gespeichert.getId());
+            gespeichert.hinterlegeIban(v.daten(), v.schluesselVersion(), v.maske());
+        }
         // Das Audit-Modul schreibt daraufhin den ersten Eintrag der Kette (gleiche Transaktion).
         ereignisse.publishEvent(new AntragAngelegtEvent(gespeichert.getId(), benutzer.kennung()));
         return AntragResponse.von(gespeichert);

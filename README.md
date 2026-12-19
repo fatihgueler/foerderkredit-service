@@ -117,6 +117,7 @@ bewusst weder im Repository noch in der Datenbank. Ohne ihn startet sie nicht:
 
 ```bash
 export AUDIT_HMAC_SCHLUESSEL=$(openssl rand -base64 48)
+export IBAN_SCHLUESSEL_1=$(openssl rand -base64 32)   # AES-256-Schlüssel für die IBAN-Verschlüsselung
 ```
 
 ```bash

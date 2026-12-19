@@ -41,6 +41,8 @@ class AntragServiceTest {
     @Mock
     private ApplicationEventPublisher ereignisse;
 
+    @Mock
+    private de.gueler.foerderkredit.iban.IbanSchutz ibanSchutz;
     @InjectMocks
     private AntragService antragService;
 

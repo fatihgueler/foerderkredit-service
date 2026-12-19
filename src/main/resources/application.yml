@@ -47,3 +47,13 @@ foerderkredit:
   # Ohne Schlüssel startet die Anwendung nicht. Wechselt der Schlüssel, gelten alte Einträge als verändert.
   audit:
     hmac-schluessel: ${AUDIT_HMAC_SCHLUESSEL}
+
+  # IBAN-Verschlüsselung (AES-256-GCM). Schlüssel nie einchecken: 32 zufällige Byte, Base64-kodiert, z. B.
+  #   export IBAN_SCHLUESSEL_1=$(openssl rand -base64 32)
+  # Neuen Schlüssel einführen: IBAN_SCHLUESSEL_2 setzen und aktuelle-version auf 2 stellen; Schlüssel 1
+  # muss bleiben, solange es mit ihm verschlüsselte IBANs gibt. Ohne Schlüssel startet die Anwendung nicht.
+  iban:
+    aktuelle-version: ${IBAN_AKTUELLE_VERSION:1}
+    schluessel:
+      1: ${IBAN_SCHLUESSEL_1}
+      2: ${IBAN_SCHLUESSEL_2:}

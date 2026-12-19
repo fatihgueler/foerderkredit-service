@@ -10,7 +10,7 @@ Korrektheit und Nachvollziehbarkeit gehen vor Feature-Menge.
 - Java 21, Spring Boot 4.x, Maven Wrapper (`./mvnw`), PostgreSQL 16, Flyway, springdoc,
   Testcontainers, GitHub Actions, Spring Modulith (Modulgrenzen-Test)
 - Paket `de.gueler.foerderkredit` mit `antrag`, `programm`, `regeln`, `tilgung`, `workflow`, `audit`, `sicherheit`, `common`
-- Die Anwendung braucht `AUDIT_HMAC_SCHLUESSEL` (>= 32 Zeichen, nie einchecken); Tests haben einen eigenen Testschlüssel
+- Die Anwendung braucht `AUDIT_HMAC_SCHLUESSEL` (>= 32 Zeichen) und `IBAN_SCHLUESSEL_1` (32 Byte, Base64), beide nie einchecken; Tests haben einen eigenen Testschlüssel
 - Bauen und testen: `./mvnw verify` (Unit-Tests `*Test`, Integrationstests `*IT` mit Docker)
 
 ## Stil (beibehalten)

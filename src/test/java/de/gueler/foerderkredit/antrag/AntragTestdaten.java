@@ -23,6 +23,7 @@ public final class AntragTestdaten {
     private String foerderprogramm = "ENERGIE_SANIERUNG";
     private BigDecimal sollzinsProzent = new BigDecimal("2.100");
     private String verwendungszweck = "Kauf einer CNC-Fräsmaschine";
+    private String iban;
 
     private AntragTestdaten() {
     }
@@ -81,6 +82,11 @@ public final class AntragTestdaten {
         return this;
     }
 
+    public AntragTestdaten iban(String iban) {
+        this.iban = iban;
+        return this;
+    }
+
     public Antrag baue() {
         return new Antrag(hausbankId, antragstellerName, rechtsform, branche, bundesland, mitarbeiterAnzahl,
                 jahresumsatz, kreditbetrag, laufzeitJahre, tilgungsfreieJahre,
@@ -91,6 +97,6 @@ public final class AntragTestdaten {
     public AntragAnlegenRequest baueRequest() {
         return new AntragAnlegenRequest(antragstellerName, rechtsform, branche, bundesland,
                 mitarbeiterAnzahl, jahresumsatz, kreditbetrag, laufzeitJahre, tilgungsfreieJahre,
-                foerderprogramm, verwendungszweck);
+                foerderprogramm, verwendungszweck, iban);
     }
 }

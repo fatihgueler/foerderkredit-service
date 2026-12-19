@@ -33,15 +33,16 @@ class ZustandsautomatTest {
             "RUECKFRAGE,  ZURUECKGEZOGEN",
             "WARTET_AUF_FREIGABE, BEWILLIGT",
             "WARTET_AUF_FREIGABE, ABGELEHNT",
-            "WARTET_AUF_FREIGABE, ZURUECKGEZOGEN"
+            "WARTET_AUF_FREIGABE, ZURUECKGEZOGEN",
+            "BEWILLIGT, AUSGEZAHLT"
     })
     void erlaubtDieseUebergaenge(AntragStatus von, AntragStatus nach) {
         assertThat(von.darfWechselnZu(nach)).isTrue();
     }
 
     @Test
-    void erlaubtGenauDieElfSpezifiziertenUebergaengeUndKeineWeiteren() {
-        // Geht ALLE 7 x 7 = 49 Kombinationen durch und sammelt die erlaubten.
+    void erlaubtGenauDieZwoelfSpezifiziertenUebergaengeUndKeineWeiteren() {
+        // Geht ALLE 8 x 8 = 64 Kombinationen durch und sammelt die erlaubten.
         Set<String> erlaubt = new HashSet<>();
         for (AntragStatus von : AntragStatus.values()) {
             for (AntragStatus nach : AntragStatus.values()) {
@@ -57,7 +58,8 @@ class ZustandsautomatTest {
                 "IN_PRUEFUNG->ABGELEHNT", "IN_PRUEFUNG->ZURUECKGEZOGEN",
                 "RUECKFRAGE->IN_PRUEFUNG", "RUECKFRAGE->ZURUECKGEZOGEN",
                 "WARTET_AUF_FREIGABE->BEWILLIGT", "WARTET_AUF_FREIGABE->ABGELEHNT",
-                "WARTET_AUF_FREIGABE->ZURUECKGEZOGEN");
+                "WARTET_AUF_FREIGABE->ZURUECKGEZOGEN",
+                "BEWILLIGT->AUSGEZAHLT");
     }
 
     // ---------- Verbotene Übergänge ----------
@@ -117,10 +119,17 @@ class ZustandsautomatTest {
     // ---------- Finale Status ----------
 
     @ParameterizedTest
-    @EnumSource(value = AntragStatus.class, names = {"BEWILLIGT", "ABGELEHNT", "ZURUECKGEZOGEN"})
+    @EnumSource(value = AntragStatus.class, names = {"ABGELEHNT", "ZURUECKGEZOGEN", "AUSGEZAHLT"})
     void finaleStatusHabenKeineFolgestatus(AntragStatus status) {
         assertThat(status.istFinal()).isTrue();
         assertThat(status.erlaubteFolgestatus()).isEmpty();
+    }
+
+    @Test
+    void bewilligtIstNichtMehrFinalSondernNurNachAusgezahltErlaubt() {
+        // M10: Nach der Bewilligung folgt die Auszahlung. Zurückziehen ist nach der Bewilligung nicht möglich.
+        assertThat(BEWILLIGT.istFinal()).isFalse();
+        assertThat(BEWILLIGT.erlaubteFolgestatus()).containsExactly(AntragStatus.AUSGEZAHLT);
     }
 
     @ParameterizedTest
