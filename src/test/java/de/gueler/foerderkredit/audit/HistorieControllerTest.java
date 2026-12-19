@@ -36,14 +36,16 @@ class HistorieControllerTest {
     @Test
     void liefertAlleStatuswechselDesAntrags() throws Exception {
         UUID id = UUID.randomUUID();
-        when(auditService.historie(eq(id), any(Benutzer.class))).thenReturn(List.of(new AuditEintragResponse(UUID.randomUUID(), id,
+        when(auditService.historie(eq(id), any(Benutzer.class))).thenReturn(List.of(new AuditEintragResponse(UUID.randomUUID(), id, 2,
                 AntragStatus.EINGEREICHT, AntragStatus.IN_PRUEFUNG, "Start", "m.mueller",
-                Instant.parse("2026-11-01T10:00:00Z"))));
+                Instant.parse("2026-11-01T10:00:00Z"), false)));
 
         mockMvc.perform(get("/api/antraege/{id}/historie", id)
                         .with(authentication(TestBenutzer.revisor())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].lfdNr").value(2))
+                .andExpect(jsonPath("$[0].vorKette").value(false))
                 .andExpect(jsonPath("$[0].vonStatus").value("EINGEREICHT"))
                 .andExpect(jsonPath("$[0].nachStatus").value("IN_PRUEFUNG"))
                 .andExpect(jsonPath("$[0].bearbeiter").value("m.mueller"))

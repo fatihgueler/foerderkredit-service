@@ -77,7 +77,7 @@ class AntragLebenszyklusIT {
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Test
-    void antragAnlegenPruefenUndBewilligenErzeugtDreiHistorieneintraege() throws Exception {
+    void antragAnlegenPruefenUndBewilligenErzeugtVierHistorieneintraege() throws Exception {
         // 1. Antrag anlegen (Hausbank-Berater)
         String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
 
@@ -98,17 +98,22 @@ class AntragLebenszyklusIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("BEWILLIGT"));
 
-        // 4. Historie enthält genau die drei Statuswechsel, Bearbeiter ist jeweils der angemeldete Benutzer
+        // 4. Historie: Anlegen plus drei Statuswechsel, Bearbeiter ist jeweils der angemeldete Benutzer
         mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(TestBenutzer.revisor())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].vonStatus").value("EINGEREICHT"))
-                .andExpect(jsonPath("$[0].nachStatus").value("IN_PRUEFUNG"))
-                .andExpect(jsonPath("$[0].bearbeiter").value("sachbearbeiter"))
-                .andExpect(jsonPath("$[1].nachStatus").value("WARTET_AUF_FREIGABE"))
-                .andExpect(jsonPath("$[2].vonStatus").value("WARTET_AUF_FREIGABE"))
-                .andExpect(jsonPath("$[2].nachStatus").value("BEWILLIGT"))
-                .andExpect(jsonPath("$[2].bearbeiter").value("freigeber"));
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[0].lfdNr").value(1))
+                .andExpect(jsonPath("$[0].vonStatus").doesNotExist())
+                .andExpect(jsonPath("$[0].nachStatus").value("EINGEREICHT"))
+                .andExpect(jsonPath("$[0].bearbeiter").value("berater-hausbank-nord"))
+                .andExpect(jsonPath("$[1].vonStatus").value("EINGEREICHT"))
+                .andExpect(jsonPath("$[1].nachStatus").value("IN_PRUEFUNG"))
+                .andExpect(jsonPath("$[1].bearbeiter").value("sachbearbeiter"))
+                .andExpect(jsonPath("$[2].nachStatus").value("WARTET_AUF_FREIGABE"))
+                .andExpect(jsonPath("$[3].lfdNr").value(4))
+                .andExpect(jsonPath("$[3].vonStatus").value("WARTET_AUF_FREIGABE"))
+                .andExpect(jsonPath("$[3].nachStatus").value("BEWILLIGT"))
+                .andExpect(jsonPath("$[3].bearbeiter").value("freigeber"));
 
         // 5. Ein finaler Antrag lässt sich nicht mehr ändern
         wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER).andExpect(status().isConflict());
@@ -134,7 +139,7 @@ class AntragLebenszyklusIT {
         mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(SACHBEARBEITER)))
                 .andExpect(jsonPath("$.status").value("WARTET_AUF_FREIGABE"));
         mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(SACHBEARBEITER)))
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.length()").value(3));
     }
 
     @Test
@@ -151,7 +156,7 @@ class AntragLebenszyklusIT {
         mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(SACHBEARBEITER)))
                 .andExpect(jsonPath("$.status").value("WARTET_AUF_FREIGABE"));
         mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(SACHBEARBEITER)))
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.length()").value(3));
 
         // Eine andere Person mit Freigeber-Rolle darf.
         wechsleStatus(id, "BEWILLIGT", FREIGEBER).andExpect(status().isOk());
@@ -316,7 +321,8 @@ class AntragLebenszyklusIT {
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(SACHBEARBEITER)))
-                .andExpect(jsonPath("$[0].bearbeiter").value("sachbearbeiter"));
+                // [0] ist der Eintrag "Antrag angelegt", [1] der Statuswechsel.
+                .andExpect(jsonPath("$[1].bearbeiter").value("sachbearbeiter"));
     }
 
     // ---- ETag und If-Match ----

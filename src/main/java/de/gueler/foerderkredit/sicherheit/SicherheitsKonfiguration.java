@@ -116,6 +116,9 @@ public class SicherheitsKonfiguration {
                                     "/api/antraege", "/api/antraege/{id}",
                                     "/api/antraege/{id}/tilgungsplan", "/api/antraege/{id}/historie")
                             .hasAnyRole(alleRollen());
+                    // Die Kettenprüfung des Audit-Logs ist ausschließlich für die Revision.
+                    regeln.requestMatchers(HttpMethod.GET, "/api/antraege/{id}/audit/pruefung")
+                            .hasRole(Rolle.REVISOR.name());
                     regeln.requestMatchers(HttpMethod.GET, "/api/foerderprogramme")
                             .hasAnyRole(alleRollen());
                     // Die Prüfung ist ein POST, ändert aber nichts: Sie berechnet nur. Daher gilt sie als lesend.

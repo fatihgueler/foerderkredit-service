@@ -58,6 +58,8 @@ public class AntragService {
                 programm.getZinssatzProzent(),
                 request.verwendungszweck());
         Antrag gespeichert = antragRepository.save(antrag);
+        // Das Audit-Modul schreibt daraufhin den ersten Eintrag der Kette (gleiche Transaktion).
+        ereignisse.publishEvent(new AntragAngelegtEvent(gespeichert.getId(), benutzer.kennung()));
         return AntragResponse.von(gespeichert);
     }
 

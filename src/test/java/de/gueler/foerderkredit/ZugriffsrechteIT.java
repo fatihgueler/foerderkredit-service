@@ -189,6 +189,21 @@ class ZugriffsrechteIT {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void kettenpruefungDarfNurDerRevisor() throws Exception {
+        String id = legeAntragAn();
+
+        mockMvc.perform(get("/api/antraege/{id}/audit/pruefung", id).with(authentication(TestBenutzer.revisor())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gueltig").value(true));
+        for (String rolle : new String[] {"BERATER", "SACHBEARBEITER", "FREIGEBER", "SACHBEARBEITER_UND_FREIGEBER"}) {
+            mockMvc.perform(get("/api/antraege/{id}/audit/pruefung", id)
+                            .with(authentication(ROLLEN.get(rolle).get())))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/antraege/{id}/audit/pruefung", id)).andExpect(status().isUnauthorized());
+    }
+
     @ParameterizedTest(name = "GET {0} ohne Anmeldung: 401")
     @ValueSource(strings = {"/api/antraege", "/api/foerderprogramme", "/api/antraege/00000000-0000-0000-0000-000000000001",
             "/api/antraege/00000000-0000-0000-0000-000000000001/historie",
@@ -264,6 +279,7 @@ class ZugriffsrechteIT {
         assertThat((String) JsonPath.read(antwort, "$.status")).isEqualTo("EINGEREICHT");
         assertThat((Integer) JsonPath.read(antwort, "$.version")).isZero();
         mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(TestBenutzer.revisor())))
-                .andExpect(jsonPath("$.length()").value(0));
+                // Genau der Eintrag "Antrag angelegt" (seit M9); jeder weitere wäre eine unerlaubte Änderung.
+                .andExpect(jsonPath("$.length()").value(1));
     }
 }
