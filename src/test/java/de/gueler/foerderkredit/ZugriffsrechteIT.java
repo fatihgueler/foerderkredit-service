@@ -106,12 +106,15 @@ class ZugriffsrechteIT {
     @CsvSource({
             // Berater darf nur zurückziehen.
             "BERATER, IN_PRUEFUNG", "BERATER, RUECKFRAGE", "BERATER, ABGELEHNT", "BERATER, BEWILLIGT",
+            "BERATER, WARTET_AUF_FREIGABE",
             // Sachbearbeiter darf nicht bewilligen.
             "SACHBEARBEITER, BEWILLIGT",
             // Freigeber darf nicht prüfen, nachfragen oder zurückziehen.
             "FREIGEBER, IN_PRUEFUNG", "FREIGEBER, RUECKFRAGE", "FREIGEBER, ZURUECKGEZOGEN",
+            "FREIGEBER, WARTET_AUF_FREIGABE",
             // Revisor darf gar nichts ändern.
             "REVISOR, IN_PRUEFUNG", "REVISOR, RUECKFRAGE", "REVISOR, ABGELEHNT", "REVISOR, BEWILLIGT",
+            "REVISOR, WARTET_AUF_FREIGABE",
             "REVISOR, ZURUECKGEZOGEN", "REVISOR, EINGEREICHT",
             // Niemand kann nach EINGEREICHT wechseln.
             "BERATER, EINGEREICHT", "SACHBEARBEITER, EINGEREICHT", "FREIGEBER, EINGEREICHT"})

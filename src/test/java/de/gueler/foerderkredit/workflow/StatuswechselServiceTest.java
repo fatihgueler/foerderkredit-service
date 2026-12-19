@@ -103,7 +103,7 @@ class StatuswechselServiceTest {
 
     @Test
     void bewilligtNurWennAntragFoerderfaehigIst() {
-        antrag.wechsleStatus(AntragStatus.IN_PRUEFUNG);
+        antrag.wechsleStatus(AntragStatus.WARTET_AUF_FREIGABE);
         when(antragService.findeAntrag(eq(antragId), any(Benutzer.class))).thenReturn(antrag);
         when(foerderpruefungService.pruefe(antrag)).thenReturn(new PruefungsErgebnis(antragId, true,
                 List.of(RegelErgebnis.erfuellt("Kreditbetrag", "ok"))));
@@ -112,13 +112,13 @@ class StatuswechselServiceTest {
                 new StatuswechselRequest(AntragStatus.BEWILLIGT, "Alles in Ordnung"), IF_MATCH, freigeber);
 
         assertThat(antwort.status()).isEqualTo(AntragStatus.BEWILLIGT);
-        verify(auditService).protokolliere(antragId, AntragStatus.IN_PRUEFUNG, AntragStatus.BEWILLIGT,
+        verify(auditService).protokolliere(antragId, AntragStatus.WARTET_AUF_FREIGABE, AntragStatus.BEWILLIGT,
                 "Alles in Ordnung", "freigeber");
     }
 
     @Test
     void lehntBewilligungAbWennAntragNichtFoerderfaehigIst() {
-        antrag.wechsleStatus(AntragStatus.IN_PRUEFUNG);
+        antrag.wechsleStatus(AntragStatus.WARTET_AUF_FREIGABE);
         when(antragService.findeAntrag(eq(antragId), any(Benutzer.class))).thenReturn(antrag);
         when(foerderpruefungService.pruefe(antrag)).thenReturn(new PruefungsErgebnis(antragId, false, List.of(
                 RegelErgebnis.erfuellt("Kreditbetrag", "ok"),
@@ -131,7 +131,7 @@ class StatuswechselServiceTest {
                                 .extracting(RegelErgebnis::regelName)
                                 .containsExactly("Standort"));
 
-        assertThat(antrag.getStatus()).isEqualTo(AntragStatus.IN_PRUEFUNG);
+        assertThat(antrag.getStatus()).isEqualTo(AntragStatus.WARTET_AUF_FREIGABE);
         verify(auditService, never()).protokolliere(any(), any(), any(), any(), anyString());
     }
 
@@ -215,5 +215,54 @@ class StatuswechselServiceTest {
         assertThatThrownBy(() -> statuswechselService.wechsleStatus(antragId,
                 new StatuswechselRequest(AntragStatus.IN_PRUEFUNG, null), "0", sachbearbeiter))
                 .isInstanceOf(UngueltigerIfMatchException.class);
+    }
+
+    // ---------- Vier-Augen-Prinzip ----------
+
+    @Test
+    void lehntFreigabeAbWennDerBenutzerSelbstGeprueftHat() {
+        antrag.wechsleStatus(AntragStatus.WARTET_AUF_FREIGABE);
+        when(antragService.findeAntrag(eq(antragId), any(Benutzer.class))).thenReturn(antrag);
+        when(auditService.hatGeprueft(antragId, "sachbearbeiter-freigeber")).thenReturn(true);
+        Benutzer beides = TestBenutzer.benutzer(TestBenutzer.sachbearbeiterUndFreigeber());
+
+        assertThatThrownBy(() -> statuswechselService.wechsleStatus(antragId,
+                new StatuswechselRequest(AntragStatus.BEWILLIGT, null), IF_MATCH, beides))
+                .isInstanceOf(KeineBerechtigungException.class)
+                .hasMessageContaining("Vier-Augen-Prinzip");
+
+        assertThat(antrag.getStatus()).isEqualTo(AntragStatus.WARTET_AUF_FREIGABE);
+        verifyNoInteractions(foerderpruefungService);
+        verify(auditService, never()).protokolliere(any(), any(), any(), any(), anyString());
+    }
+
+    @Test
+    void erlaubtFreigabeDurchAnderePersonAuchWennSieBeideRollenHat() {
+        antrag.wechsleStatus(AntragStatus.WARTET_AUF_FREIGABE);
+        when(antragService.findeAntrag(eq(antragId), any(Benutzer.class))).thenReturn(antrag);
+        when(auditService.hatGeprueft(antragId, "sachbearbeiter-freigeber")).thenReturn(false);
+        when(foerderpruefungService.pruefe(antrag)).thenReturn(new PruefungsErgebnis(antragId, true,
+                List.of(RegelErgebnis.erfuellt("Kreditbetrag", "ok"))));
+        Benutzer beides = TestBenutzer.benutzer(TestBenutzer.sachbearbeiterUndFreigeber());
+
+        AntragResponse antwort = statuswechselService.wechsleStatus(antragId,
+                new StatuswechselRequest(AntragStatus.BEWILLIGT, null), IF_MATCH, beides);
+
+        assertThat(antwort.status()).isEqualTo(AntragStatus.BEWILLIGT);
+    }
+
+    @Test
+    void sachbearbeiterDarfZurFreigabeWeitergebenAberFreigeberNicht() {
+        antrag.wechsleStatus(AntragStatus.IN_PRUEFUNG);
+        when(antragService.findeAntrag(eq(antragId), any(Benutzer.class))).thenReturn(antrag);
+
+        assertThatThrownBy(() -> statuswechselService.wechsleStatus(antragId,
+                new StatuswechselRequest(AntragStatus.WARTET_AUF_FREIGABE, null), IF_MATCH, freigeber))
+                .isInstanceOf(KeineBerechtigungException.class);
+
+        AntragResponse antwort = statuswechselService.wechsleStatus(antragId,
+                new StatuswechselRequest(AntragStatus.WARTET_AUF_FREIGABE, "Prüfung abgeschlossen"),
+                IF_MATCH, sachbearbeiter);
+        assertThat(antwort.status()).isEqualTo(AntragStatus.WARTET_AUF_FREIGABE);
     }
 }

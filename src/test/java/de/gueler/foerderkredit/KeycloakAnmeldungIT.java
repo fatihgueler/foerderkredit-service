@@ -181,6 +181,26 @@ class KeycloakAnmeldungIT {
     }
 
     @Test
+    void vierAugenPrinzipGiltMitEchtenTokens() throws Exception {
+        String id = legeAntragAn("berater-nord");
+        statuswechsel(id, "sachbearbeiter-freigeber", "0", "IN_PRUEFUNG").andExpect(status().isOk());
+        statuswechsel(id, "sachbearbeiter-freigeber", "1", "WARTET_AUF_FREIGABE").andExpect(status().isOk());
+
+        // Derselbe Benutzer hat beide Rollen, hat aber geprüft: darf nicht freigeben.
+        statuswechsel(id, "sachbearbeiter-freigeber", "2", "BEWILLIGT").andExpect(status().isForbidden());
+        statuswechsel(id, "freigeber", "2", "BEWILLIGT").andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions statuswechsel(
+            String id, String benutzer, String version, String neuerStatus) throws Exception {
+        return mockMvc.perform(post("/api/antraege/" + id + "/statuswechsel")
+                .header("Authorization", bearer(benutzer))
+                .header("If-Match", "\"" + version + "\"")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"neuerStatus\":\"" + neuerStatus + "\"}"));
+    }
+
+    @Test
     void tokenMitFalscherSignaturWirdAbgelehnt() throws Exception {
         String echt = token("berater-nord");
         String[] teile = echt.split("\\.");

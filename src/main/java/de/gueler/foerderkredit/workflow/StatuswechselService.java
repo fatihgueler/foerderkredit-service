@@ -9,6 +9,7 @@ import de.gueler.foerderkredit.audit.AuditService;
 import de.gueler.foerderkredit.regeln.FoerderpruefungService;
 import de.gueler.foerderkredit.regeln.PruefungsErgebnis;
 import de.gueler.foerderkredit.sicherheit.Benutzer;
+import de.gueler.foerderkredit.sicherheit.KeineBerechtigungException;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,7 +37,8 @@ public class StatuswechselService {
      *   <li>Darf diese Rolle den Zielstatus setzen? (403, wenn nicht)</li>
      *   <li>Kennt der Client die aktuelle Version? If-Match (428 fehlt, 400 ungültig, 412 veraltet).</li>
      *   <li>Übergang gegen den Zustandsautomaten prüfen (409, wenn verboten).</li>
-     *   <li>Bei BEWILLIGT: Förderregeln prüfen (422, wenn nicht förderfähig).</li>
+     *   <li>Bei BEWILLIGT: Vier-Augen-Prinzip (403, wenn derselbe Benutzer geprüft hat),
+     *       dann Förderregeln prüfen (422, wenn nicht förderfähig).</li>
      *   <li>Status setzen und Audit-Eintrag schreiben. Bearbeiter ist der angemeldete Benutzer.</li>
      * </ol>
      * Wirft einer der Schritte eine Exception, rollt Spring die Transaktion zurück:
@@ -57,6 +59,12 @@ public class StatuswechselService {
         }
 
         if (nachStatus == AntragStatus.BEWILLIGT) {
+            // Vier-Augen-Prinzip: Wer den Antrag geprüft hat, darf ihn nie selbst freigeben,
+            // auch nicht mit zusätzlicher Freigeber-Rolle.
+            if (auditService.hatGeprueft(antragId, benutzer.kennung())) {
+                throw new KeineBerechtigungException("Vier-Augen-Prinzip: Wer den Antrag geprüft hat, "
+                        + "darf ihn nicht selbst freigeben.");
+            }
             PruefungsErgebnis pruefung = foerderpruefungService.pruefe(antrag);
             if (!pruefung.foerderfaehig()) {
                 throw new NichtFoerderfaehigException(pruefung);

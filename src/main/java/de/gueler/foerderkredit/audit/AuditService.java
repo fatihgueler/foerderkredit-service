@@ -35,6 +35,18 @@ public class AuditService {
         auditRepository.save(new AuditEintrag(antragId, vonStatus, nachStatus, kommentar, bearbeiter));
     }
 
+    /**
+     * Hat dieser Benutzer den Antrag schon bearbeitet, also in Prüfung genommen, eine Rückfrage gestellt
+     * oder ihn zur Freigabe weitergegeben? Grundlage des Vier-Augen-Prinzips: Wer geprüft hat,
+     * darf nicht selbst freigeben.
+     */
+    @Transactional(readOnly = true)
+    public boolean hatGeprueft(UUID antragId, String bearbeiter) {
+        return auditRepository.existsByAntragIdAndBearbeiterAndNachStatusIn(antragId, bearbeiter,
+                java.util.Set.of(AntragStatus.IN_PRUEFUNG, AntragStatus.RUECKFRAGE,
+                        AntragStatus.WARTET_AUF_FREIGABE));
+    }
+
     /** Alle Statuswechsel eines Antrags, ältester zuerst. 404, wenn es den Antrag nicht gibt. */
     @Transactional(readOnly = true)
     public List<AuditEintragResponse> historie(UUID antragId, Benutzer benutzer) {

@@ -74,7 +74,7 @@ class AntragLebenszyklusIT {
     private MockMvc mockMvc;
 
     @Test
-    void antragAnlegenPruefenUndBewilligenErzeugtZweiHistorieneintraege() throws Exception {
+    void antragAnlegenPruefenUndBewilligenErzeugtDreiHistorieneintraege() throws Exception {
         // 1. Antrag anlegen (Hausbank-Berater)
         String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
 
@@ -84,24 +84,28 @@ class AntragLebenszyklusIT {
                 .andExpect(jsonPath("$.foerderfaehig").value(true))
                 .andExpect(jsonPath("$.regelergebnisse.length()").value(5));
 
-        // 3. Sachbearbeiter nimmt in Prüfung, Freigeber bewilligt
+        // 3. Sachbearbeiter nimmt in Prüfung und gibt zur Freigabe weiter, Freigeber bewilligt
         wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PRUEFUNG"));
+        wechsleStatus(id, "WARTET_AUF_FREIGABE", SACHBEARBEITER)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WARTET_AUF_FREIGABE"));
         wechsleStatus(id, "BEWILLIGT", FREIGEBER)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("BEWILLIGT"));
 
-        // 4. Historie enthält genau die zwei Statuswechsel, Bearbeiter ist jeweils der angemeldete Benutzer
+        // 4. Historie enthält genau die drei Statuswechsel, Bearbeiter ist jeweils der angemeldete Benutzer
         mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(TestBenutzer.revisor())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].vonStatus").value("EINGEREICHT"))
                 .andExpect(jsonPath("$[0].nachStatus").value("IN_PRUEFUNG"))
                 .andExpect(jsonPath("$[0].bearbeiter").value("sachbearbeiter"))
-                .andExpect(jsonPath("$[1].vonStatus").value("IN_PRUEFUNG"))
-                .andExpect(jsonPath("$[1].nachStatus").value("BEWILLIGT"))
-                .andExpect(jsonPath("$[1].bearbeiter").value("freigeber"));
+                .andExpect(jsonPath("$[1].nachStatus").value("WARTET_AUF_FREIGABE"))
+                .andExpect(jsonPath("$[2].vonStatus").value("WARTET_AUF_FREIGABE"))
+                .andExpect(jsonPath("$[2].nachStatus").value("BEWILLIGT"))
+                .andExpect(jsonPath("$[2].bearbeiter").value("freigeber"));
 
         // 5. Ein finaler Antrag lässt sich nicht mehr ändern
         wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER).andExpect(status().isConflict());
@@ -117,6 +121,7 @@ class AntragLebenszyklusIT {
         // Sitz in Bayern: die fiktive Standortregel ist nicht erfüllt.
         String id = legeAntragAn(ANTRAG_NIEDERSACHSEN.replace("NIEDERSACHSEN", "BAYERN"));
         wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER).andExpect(status().isOk());
+        wechsleStatus(id, "WARTET_AUF_FREIGABE", SACHBEARBEITER).andExpect(status().isOk());
 
         wechsleStatus(id, "BEWILLIGT", FREIGEBER)
                 .andExpect(status().isUnprocessableEntity())
@@ -124,9 +129,37 @@ class AntragLebenszyklusIT {
 
         // Rollback: Status ist unverändert, es gibt keinen zweiten Audit-Eintrag.
         mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(SACHBEARBEITER)))
-                .andExpect(jsonPath("$.status").value("IN_PRUEFUNG"));
+                .andExpect(jsonPath("$.status").value("WARTET_AUF_FREIGABE"));
         mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(SACHBEARBEITER)))
-                .andExpect(jsonPath("$.length()").value(1));
+                .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    void werGeprueftHatDarfNichtFreigebenAuchMitBeidenRollen() throws Exception {
+        BenutzerAuthentication beides = TestBenutzer.sachbearbeiterUndFreigeber();
+        String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
+        wechsleStatus(id, "IN_PRUEFUNG", beides).andExpect(status().isOk());
+        wechsleStatus(id, "WARTET_AUF_FREIGABE", beides).andExpect(status().isOk());
+
+        // Dieselbe Person darf nicht freigeben: 403, nichts ändert sich.
+        wechsleStatus(id, "BEWILLIGT", beides)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("Vier-Augen-Prinzip")));
+        mockMvc.perform(get("/api/antraege/{id}", id).with(authentication(SACHBEARBEITER)))
+                .andExpect(jsonPath("$.status").value("WARTET_AUF_FREIGABE"));
+        mockMvc.perform(get("/api/antraege/{id}/historie", id).with(authentication(SACHBEARBEITER)))
+                .andExpect(jsonPath("$.length()").value(2));
+
+        // Eine andere Person mit Freigeber-Rolle darf.
+        wechsleStatus(id, "BEWILLIGT", FREIGEBER).andExpect(status().isOk());
+    }
+
+    @Test
+    void inPruefungKannNichtDirektBewilligtWerden() throws Exception {
+        String id = legeAntragAn(ANTRAG_NIEDERSACHSEN);
+        wechsleStatus(id, "IN_PRUEFUNG", SACHBEARBEITER).andExpect(status().isOk());
+
+        wechsleStatus(id, "BEWILLIGT", FREIGEBER).andExpect(status().isConflict());
     }
 
     @Test

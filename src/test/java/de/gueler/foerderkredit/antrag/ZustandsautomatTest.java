@@ -5,6 +5,7 @@ import static de.gueler.foerderkredit.antrag.AntragStatus.BEWILLIGT;
 import static de.gueler.foerderkredit.antrag.AntragStatus.EINGEREICHT;
 import static de.gueler.foerderkredit.antrag.AntragStatus.IN_PRUEFUNG;
 import static de.gueler.foerderkredit.antrag.AntragStatus.RUECKFRAGE;
+import static de.gueler.foerderkredit.antrag.AntragStatus.WARTET_AUF_FREIGABE;
 import static de.gueler.foerderkredit.antrag.AntragStatus.ZURUECKGEZOGEN;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,19 +26,22 @@ class ZustandsautomatTest {
             "EINGEREICHT, IN_PRUEFUNG",
             "EINGEREICHT, ZURUECKGEZOGEN",
             "IN_PRUEFUNG, RUECKFRAGE",
-            "IN_PRUEFUNG, BEWILLIGT",
+            "IN_PRUEFUNG, WARTET_AUF_FREIGABE",
             "IN_PRUEFUNG, ABGELEHNT",
             "IN_PRUEFUNG, ZURUECKGEZOGEN",
             "RUECKFRAGE,  IN_PRUEFUNG",
-            "RUECKFRAGE,  ZURUECKGEZOGEN"
+            "RUECKFRAGE,  ZURUECKGEZOGEN",
+            "WARTET_AUF_FREIGABE, BEWILLIGT",
+            "WARTET_AUF_FREIGABE, ABGELEHNT",
+            "WARTET_AUF_FREIGABE, ZURUECKGEZOGEN"
     })
     void erlaubtDieseUebergaenge(AntragStatus von, AntragStatus nach) {
         assertThat(von.darfWechselnZu(nach)).isTrue();
     }
 
     @Test
-    void erlaubtGenauDieAchtSpezifiziertenUebergaengeUndKeineWeiteren() {
-        // Geht ALLE 6 x 6 = 36 Kombinationen durch und sammelt die erlaubten.
+    void erlaubtGenauDieElfSpezifiziertenUebergaengeUndKeineWeiteren() {
+        // Geht ALLE 7 x 7 = 49 Kombinationen durch und sammelt die erlaubten.
         Set<String> erlaubt = new HashSet<>();
         for (AntragStatus von : AntragStatus.values()) {
             for (AntragStatus nach : AntragStatus.values()) {
@@ -49,9 +53,11 @@ class ZustandsautomatTest {
 
         assertThat(erlaubt).containsExactlyInAnyOrder(
                 "EINGEREICHT->IN_PRUEFUNG", "EINGEREICHT->ZURUECKGEZOGEN",
-                "IN_PRUEFUNG->RUECKFRAGE", "IN_PRUEFUNG->BEWILLIGT",
+                "IN_PRUEFUNG->RUECKFRAGE", "IN_PRUEFUNG->WARTET_AUF_FREIGABE",
                 "IN_PRUEFUNG->ABGELEHNT", "IN_PRUEFUNG->ZURUECKGEZOGEN",
-                "RUECKFRAGE->IN_PRUEFUNG", "RUECKFRAGE->ZURUECKGEZOGEN");
+                "RUECKFRAGE->IN_PRUEFUNG", "RUECKFRAGE->ZURUECKGEZOGEN",
+                "WARTET_AUF_FREIGABE->BEWILLIGT", "WARTET_AUF_FREIGABE->ABGELEHNT",
+                "WARTET_AUF_FREIGABE->ZURUECKGEZOGEN");
     }
 
     // ---------- Verbotene Übergänge ----------
@@ -59,6 +65,17 @@ class ZustandsautomatTest {
     @Test
     void lehntUebergangVonBewilligtNachInPruefungAb() {
         assertThat(BEWILLIGT.darfWechselnZu(IN_PRUEFUNG)).isFalse();
+    }
+
+    @Test
+    void lehntUebergangVonInPruefungDirektNachBewilligtAb() {
+        // Vier-Augen-Prinzip: Bewilligt wird nur nach dem Zwischenschritt WARTET_AUF_FREIGABE.
+        assertThat(IN_PRUEFUNG.darfWechselnZu(BEWILLIGT)).isFalse();
+    }
+
+    @Test
+    void lehntRueckkehrVonWartetAufFreigabeNachInPruefungAb() {
+        assertThat(WARTET_AUF_FREIGABE.darfWechselnZu(IN_PRUEFUNG)).isFalse();
     }
 
     @Test
@@ -107,7 +124,7 @@ class ZustandsautomatTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = AntragStatus.class, names = {"EINGEREICHT", "IN_PRUEFUNG", "RUECKFRAGE"})
+    @EnumSource(value = AntragStatus.class, names = {"EINGEREICHT", "IN_PRUEFUNG", "RUECKFRAGE", "WARTET_AUF_FREIGABE"})
     void ausJedemNichtFinalenStatusKannZurueckgezogenWerden(AntragStatus status) {
         assertThat(status.istFinal()).isFalse();
         assertThat(status.darfWechselnZu(ZURUECKGEZOGEN)).isTrue();
