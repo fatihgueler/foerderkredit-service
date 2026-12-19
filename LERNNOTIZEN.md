@@ -679,3 +679,36 @@ der trägt kein Token, darum muss er ohne Anmeldung beantwortet werden. Wichtig:
 3. **Warum wird das Token nicht in `localStorage` gespeichert?** Jedes Skript auf der Seite (XSS) könnte es lesen. Im Speicher ist es schwerer zu stehlen; Preis: nach dem Neuladen wird neu angemeldet.
 4. **Reicht es, Knöpfe nach Rolle auszublenden?** Nein, das ist nur Komfort. Die Prüfung muss im Backend passieren (403), denn die Oberfläche kann man umgehen.
 5. **Wie vermeidet die Oberfläche doppelte Auszahlungen?** Sie schickt einen `Idempotency-Key`, der bis zum Erfolg gleich bleibt, und `If-Match` mit der gelesenen Version bei Statuswechseln; das Backend erzwingt beides.
+
+## M12 – Feinschliff: Logs, Metriken, Lasttest
+
+### Korrelations-ID und strukturierte Logs
+Ohne ID sind Logzeilen verschiedener Anfragen durcheinander gemischt. Der Filter hängt jeder Anfrage eine ID an den **MDC**
+(„Mapped Diagnostic Context“: eine Art Variable pro Thread, die der Logger in jede Zeile schreibt). Vergleich: in .NET ist das
+`ILogger.BeginScope(...)` bzw. `Activity`/TraceId, in Node ein `AsyncLocalStorage`. Wichtig: Threads werden wiederverwendet, darum
+räumt der Filter im `finally` wieder auf (ein Test prüft das). Strukturierte Logs (JSON) lassen sich nach Feldern durchsuchen statt per Textsuche.
+Eine vom Client mitgeschickte ID prüft der Filter, sonst könnte jemand mit `\r\n` falsche Logzeilen erzeugen (Log Injection).
+
+### Metriken und der Management-Port
+Actuator liefert Health und Metriken (Micrometer, vergleichbar mit `System.Diagnostics.Metrics` in .NET). Ich habe sie auf einen
+eigenen Port gelegt, damit sie nie versehentlich über die öffentliche API erreichbar sind. Dabei fiel auf: Meine Regel „alles verboten“
+galt auch dort (401), also kam eine eigene Sicherheitskette nur für Actuator-Endpunkte dazu. Auf Port 8080 trifft sie nie zu.
+Zähler: ein `Counter` mit Tag (`ergebnis=ausgezahlt`) ist eine Zahl, die nur hochgezählt wird; Prometheus & Co. rechnen daraus Raten aus.
+
+### Lasttest richtig lesen
+- **Durchsatz** = Anfragen pro Sekunde, **Perzentile** (p95/p99) = „95 % der Anfragen waren schneller als …“. Der Mittelwert versteckt Ausreißer.
+- Mit **Rate Limit an** sah der Lauf „schneller“ aus (2.106/s), weil fast alles sofort mit 429 abgelehnt wurde. Das ist kein Leistungsgewinn.
+  Für die Kapazität zählt der Lauf ohne Limit (929/s, p95 44 ms) – und das nur für diese eine Maschine, auf der auch k6, Datenbank und Keycloak liefen.
+- Das Limit zählt pro Minutenfenster; ein 40-Sekunden-Lauf kann zwei Fenster überspannen (darum 720 statt 360 erlaubte Anfragen).
+
+### Stolpersteine
+- Erst der Test zeigte, dass der Management-Port ohne eigene Kette 401 lieferte.
+- Der erste Screenshot-Lauf scheiterte am Feldnamen `neuerStatus` (ich hatte `zielStatus` angenommen); das Backend meldete es klar im 400-Fehler.
+- k6 wollte zuerst eine UUID-Bibliothek aus dem Internet laden. Das habe ich durch eine kleine eigene Funktion ersetzt.
+
+### 5 Interviewfragen
+1. **Wozu eine Korrelations-ID?** Alle Logzeilen einer Anfrage finden, auch über Dienste und Instanzen hinweg.
+2. **Warum muss der MDC im `finally` geleert werden?** Threads kommen aus einem Pool; sonst erscheint die ID der letzten Anfrage in der nächsten.
+3. **Was ist Log Injection und wie schützt man sich?** Eingaben mit Zeilenumbrüchen erzeugen falsche Logzeilen. Eingaben prüfen/ersetzen oder strukturiert (JSON) loggen.
+4. **Warum p95 statt Durchschnitt?** Wenige sehr langsame Anfragen verschwinden im Mittelwert, treffen aber echte Benutzer.
+5. **Warum liegt Actuator auf einem eigenen Port?** Metriken können Interna verraten; der Port wird nicht veröffentlicht, sodass er nur dem Betrieb zugänglich ist.
