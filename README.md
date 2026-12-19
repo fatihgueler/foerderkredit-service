@@ -20,6 +20,7 @@ Portfolio-Projekt von Fatih Güler (Umschulung Fachinformatiker Anwendungsentwic
 - [Technik](#technik)
 - [Starten](#starten)
 - [API und Beispiel-Requests](#api-und-beispiel-requests)
+- [Frontend](#frontend)
 - [Teststrategie](#teststrategie)
 - [Fachliche Entscheidungen](#fachliche-entscheidungen)
 - [Die fiktiven Förderregeln](#die-fiktiven-förderregeln)
@@ -97,7 +98,7 @@ blieben inhaltlich unverändert, nur Imports wurden angepasst.
 - **Lombok**: Records und IDE-Generierung genügen, der Code bleibt ohne Plugin lesbar.
 - **Eigene Benutzerverwaltung / eigene Passwörter**: Anmeldung macht Keycloak, das Backend prüft nur
   Tokens. Es gibt keine Sessions und keine Cookies (daher ist CSRF-Schutz bewusst abgeschaltet).
-- **Frontend**: das Projekt ist bisher ein reines REST-Backend.
+- **Frontend-Frameworks mit Router, Zustandsverwaltung oder OIDC-Bibliothek**: Die Oberfläche nutzt nur React, Tailwind und shadcn/ui-Bausteine. Der Router (History-API) und die Anmeldung (Authorization Code + PKCE) sind bewusst klein und selbst geschrieben, damit sie nachvollziehbar bleiben.
 - **Messaging (Kafka u. Ä.) und Caching**: Die Auszahlung nutzt stattdessen eine einfache Outbox-Tabelle in PostgreSQL. Ein Cache ist nicht nötig.
 - **Microservices**: Das Projekt bleibt ein modularer Monolith. Die Modulgrenzen prüft ein Test.
 
@@ -205,7 +206,7 @@ TOKEN=$(curl -s -X POST http://localhost:8180/realms/foerderkredit/protocol/open
 ```
 
 Das Token ist 5 Minuten gültig. Der Passwort-Flow ist nur für diese Demo-Kommandozeile gedacht;
-ein späteres Frontend nutzt Authorization Code mit PKCE.
+das Frontend nutzt Authorization Code mit PKCE (siehe Abschnitt Frontend).
 
 ### ETag und If-Match (Schutz vor veraltetem Stand)
 
@@ -373,6 +374,44 @@ docker compose --profile app up -d --build
 
 Das Profil `app` startet `api-1`, `api-2` und einen nginx (`docker/nginx/nginx.conf`), der auf Port 8080 verteilt.
 Die Instanzen sind zustandslos: keine Sessions, Zähler, Sperren und Outbox liegen in PostgreSQL.
+
+## Frontend
+
+Eine kleine Oberfläche in `frontend/` (React 19, TypeScript, Vite, Tailwind, shadcn/ui-Bausteine). Seiten:
+Übersicht (Kennzahlen je Status, gefilterte Liste), Neuer Antrag, Antrag (Daten, Förderprüfung, Statuswechsel,
+Auszahlung, Verlauf), Tilgungsplan, Freigabe (Arbeitsliste der Förderbank) und Audit (Verlauf, Prüfung der HMAC-Kette für `REVISOR`).
+
+**Anmeldung:** Authorization Code Flow mit PKCE (S256) gegen Keycloak, Client `foerderkredit-frontend` (öffentlicher Client,
+kein Geheimnis). Das Token liegt nur im Arbeitsspeicher, nicht in `localStorage`. Die Oberfläche liest Name und Rollen aus dem
+Token, nur um passende Knöpfe zu zeigen; die Rechte prüft allein das Backend (die Regeln in `frontend/src/lib/rechte.ts` sind
+eine Kopie und können abweichen, das Backend antwortet dann mit 403/409).
+
+**CORS:** Das Backend erlaubt browserseitige Aufrufe nur von den Herkünften in `CORS_ORIGINS` (Standard
+`http://localhost:5173`, mehrere kommagetrennt). Ein `*` lässt den Start scheitern. Erlaubt sind GET, POST und OPTIONS und die
+Header `Authorization`, `Content-Type`, `If-Match`, `Idempotency-Key`; Cookies werden nicht verwendet.
+
+**Starten (lokal):** Backend und Keycloak wie oben, dann:
+
+```bash
+cd frontend
+npm ci
+npm run dev        # http://localhost:5173
+```
+
+Demo-Benutzer (nur lokal, Passwort `demo-passwort`): `berater-nord`, `sachbearbeiter`, `freigeber`, `revisor`.
+
+**Tests:**
+
+```bash
+npm test           # Vitest: PKCE (RFC-7636-Testvektor), Token lesen, Rollenregeln
+npm run e2e        # Playwright: Antrag -> Prüfung -> Freigabe -> Auszahlung mit echtem Keycloak-Login
+```
+
+Der Playwright-Test braucht laufendes Backend, Keycloak und PostgreSQL (siehe „Starten“) und ist deshalb nicht in der CI.
+Sind die Playwright-Browser nicht installiert, kann `CHROMIUM_PFAD` auf ein vorhandenes Chromium zeigen.
+Die CI baut das Frontend, prüft Typen, führt die Unit-Tests aus und prüft mit `npm audit` die Laufzeit-Abhängigkeiten.
+
+---
 
 ## Teststrategie
 
@@ -597,7 +636,7 @@ Dies ist ein **Lern- und Portfolio-Projekt**. Es ist nicht für den Betrieb in e
 erhebt keinen Anspruch auf aufsichtsrechtliche Konformität. Alle Programme, Personen und Banken sind
 frei erfunden.
 
-Stand nach Meilenstein M10 (Auszahlung und Skalierung) fehlen noch:
+Stand nach Meilenstein M11 (Frontend) fehlen noch:
 
 - **Im Standardlauf kein Datenbank-Schutz für das Audit-Log:** Nur wer die Anwendung mit dem Benutzer
   `foerderkredit_app` startet (siehe „Starten“), bekommt die Rechtebeschränkung. Der Standardlauf nutzt aus
@@ -623,7 +662,12 @@ Stand nach Meilenstein M10 (Auszahlung und Skalierung) fehlen noch:
 - **Zwei Instanzen nur lokal geprüft:** Das Compose-Profil `app` konnte hier nicht als Images gebaut werden (nicht verifiziert).
   Geprüft wurde: Compose-Datei ist gültig, und zwei echte Instanzen (zwei Java-Prozesse, eine Datenbank) teilen sich den Rate-Limit-Zähler.
   Die nginx-Konfiguration wurde nicht ausgeführt (Docker-Hub-Limit beim Laden des Images).
-- **Kein CORS:** kommt mit dem Frontend (M11).
+- **Frontend: Token nur im Speicher, ohne Refresh:** Nach dem Neuladen oder Ablauf (5 Minuten) wird über die laufende Keycloak-Sitzung neu angemeldet;
+  ein 401 löst eine neue Anmeldung aus, nicht gespeicherte Eingaben gehen dabei verloren. Kein Refresh-Token.
+- **Frontend: Rollenregeln doppelt:** Die Knopf-Logik (`rechte.ts`) kopiert die Backend-Regeln und muss von Hand nachgezogen werden.
+- **Frontend: Playwright-Test nur lokal:** Er lief lokal gegen echtes Keycloak, Backend und PostgreSQL, ist aber nicht in der CI. Es gibt keine
+  Komponententests der Seiten und keine Barrierefreiheitsprüfung über Sichtprüfung hinaus.
+- **CORS nur für GET/POST:** Reicht für die jetzigen Endpunkte; neue Methoden müssen in `corsQuelle` ergänzt werden.
 - **Keycloak nur im Dev-Modus:** `start-dev`, H2-Datenbank, Demo-Passwörter, HTTP statt HTTPS. Für
   echten Betrieb wäre ein gehärteter Identity Provider nötig. Der Passwort-Flow des Demo-Clients
   ist nur für lokale Tests gedacht.
