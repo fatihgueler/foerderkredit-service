@@ -1,0 +1,25 @@
+{
+  // Entwicklungsumgebung für GitHub Codespaces (läuft im Browser, keine lokale Installation nötig).
+  // Enthält Java 21 und Docker (für Testcontainers und docker compose).
+  "name": "foerderkredit-service",
+  "image": "mcr.microsoft.com/devcontainers/java:1-21-bookworm",
+  "features": {
+    // Docker im Container: Testcontainers startet PostgreSQL, docker compose startet die Datenbank.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [8080, 5432],
+  "portsAttributes": {
+    "8080": { "label": "Backend (Swagger-UI: /swagger-ui.html)" },
+    "5432": { "label": "PostgreSQL (lokal)" }
+  },
+  // Lädt Maven-Abhängigkeiten schon beim Erstellen, damit der erste Build schnell ist.
+  "postCreateCommand": "./mvnw -B -ntp dependency:go-offline",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "vscjava.vscode-java-pack",
+        "vmware.vscode-boot-dev-pack"
+      ]
+    }
+  }
+}
