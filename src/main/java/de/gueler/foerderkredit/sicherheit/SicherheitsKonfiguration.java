@@ -114,8 +114,12 @@ public class SicherheitsKonfiguration {
                             .hasRole(Rolle.HAUSBANK_BERATER.name());
                     regeln.requestMatchers(HttpMethod.GET,
                                     "/api/antraege", "/api/antraege/{id}",
-                                    "/api/antraege/{id}/tilgungsplan", "/api/antraege/{id}/historie")
+                                    "/api/antraege/{id}/tilgungsplan", "/api/antraege/{id}/historie",
+                                    "/api/antraege/{id}/auszahlung")
                             .hasAnyRole(alleRollen());
+                    // Auszahlung anfordern darf nur der Freigeber (wer bewilligt hat, zahlt auch aus).
+                    regeln.requestMatchers(HttpMethod.POST, "/api/antraege/{id}/auszahlung")
+                            .hasRole(Rolle.FOERDERBANK_FREIGEBER.name());
                     // Die Kettenprüfung des Audit-Logs ist ausschließlich für die Revision.
                     regeln.requestMatchers(HttpMethod.GET, "/api/antraege/{id}/audit/pruefung")
                             .hasRole(Rolle.REVISOR.name());

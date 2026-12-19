@@ -67,6 +67,9 @@ class IbanSpeicherungIT {
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain("0532013000").doesNotContain("0532 0130");
         UUID id = UUID.fromString(JsonPath.read(body, "$.id"));
+        // Das ETag/die Version der Antwort muss zur Datenbank passen, sonst scheitert die erste Änderung mit 412.
+        assertThat(JsonPath.<Integer>read(body, "$.version"))
+                .isEqualTo(jdbc.queryForObject("SELECT version FROM antrag WHERE id = ?", Integer.class, id));
 
         // Auch beim Lesen nur maskiert.
         String gelesen = mockMvc.perform(get("/api/antraege/" + id)

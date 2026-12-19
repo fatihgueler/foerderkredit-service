@@ -4,6 +4,9 @@ import de.gueler.foerderkredit.antrag.AntragNichtGefundenException;
 import de.gueler.foerderkredit.antrag.UngueltigerIfMatchException;
 import de.gueler.foerderkredit.antrag.VeralteteVersionException;
 import de.gueler.foerderkredit.antrag.VorbedingungFehltException;
+import de.gueler.foerderkredit.auszahlung.AuszahlungNichtGefundenException;
+import de.gueler.foerderkredit.auszahlung.AuszahlungNichtMoeglichException;
+import de.gueler.foerderkredit.auszahlung.IbanFehltException;
 import de.gueler.foerderkredit.idempotenz.IdempotenzKonfliktException;
 import de.gueler.foerderkredit.idempotenz.IdempotenzSchluesselFehltException;
 import de.gueler.foerderkredit.idempotenz.UngueltigerIdempotenzSchluesselException;
@@ -187,6 +190,30 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail behandleIfMatchFehlt(VorbedingungFehltException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_REQUIRED, ex.getMessage());
         problem.setTitle("If-Match erforderlich");
+        return problem;
+    }
+
+    /** 409: Der Antrag ist nicht bewilligt oder die Auszahlung wurde schon angefordert. */
+    @ExceptionHandler(AuszahlungNichtMoeglichException.class)
+    public ProblemDetail behandleAuszahlungNichtMoeglich(AuszahlungNichtMoeglichException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Auszahlung nicht möglich");
+        return problem;
+    }
+
+    /** 422: Ohne IBAN kann nicht ausgezahlt werden. */
+    @ExceptionHandler(IbanFehltException.class)
+    public ProblemDetail behandleIbanFehlt(IbanFehltException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("IBAN fehlt");
+        return problem;
+    }
+
+    /** 404: Zum Antrag wurde noch keine Auszahlung angefordert. */
+    @ExceptionHandler(AuszahlungNichtGefundenException.class)
+    public ProblemDetail behandleAuszahlungNichtGefunden(AuszahlungNichtGefundenException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Auszahlung nicht gefunden");
         return problem;
     }
 

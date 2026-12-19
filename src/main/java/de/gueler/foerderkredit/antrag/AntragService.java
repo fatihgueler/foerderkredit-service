@@ -113,6 +113,9 @@ public class AntragService {
             // Erst nach save(): Die Antrags-ID ist Teil der Verschlüsselung (AAD).
             IbanSchutz.Verschluesselt v = ibanSchutz.verschluessele(request.iban(), gespeichert.getId());
             gespeichert.hinterlegeIban(v.daten(), v.schluesselVersion(), v.maske());
+            // Sofort schreiben: Hibernate zählt dabei die Version hoch, und die Antwort (ETag) soll die
+            // tatsächliche Version in der Datenbank enthalten, nicht eine veraltete.
+            antragRepository.flush();
         }
         // Das Audit-Modul schreibt daraufhin den ersten Eintrag der Kette (gleiche Transaktion).
         ereignisse.publishEvent(new AntragAngelegtEvent(gespeichert.getId(), benutzer.kennung()));
@@ -165,6 +168,35 @@ public class AntragService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void schreibeAenderungen() {
+        antragRepository.flush();
+    }
+
+    /**
+     * Für den Auszahlungs-Worker (kein Benutzer, daher keine Mandantenprüfung): Betrag, Status und die
+     * entschlüsselte IBAN. Gibt es keine IBAN, ist {@code iban} {@code null}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public AuszahlungsDaten auszahlungsdaten(UUID antragId) {
+        Antrag antrag = antragRepository.findById(antragId)
+                .orElseThrow(() -> new AntragNichtGefundenException(antragId));
+        String iban = antrag.getIbanVerschluesselt() == null ? null
+                : ibanSchutz.entschluessele(antrag.getIbanVerschluesselt(), antrag.getIbanSchluesselVersion(), antragId);
+        return new AuszahlungsDaten(antragId, antrag.getStatus(), antrag.getKreditbetrag(), iban);
+    }
+
+    /**
+     * Setzt den Antrag auf AUSGEZAHLT. Ob der Übergang erlaubt ist, entscheidet wie überall nur
+     * {@link AntragStatus} (nur aus BEWILLIGT). Schreibt sofort in die Datenbank (Versionsprüfung).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void markiereAlsAusgezahlt(UUID antragId) {
+        Antrag antrag = antragRepository.findById(antragId)
+                .orElseThrow(() -> new AntragNichtGefundenException(antragId));
+        if (!antrag.getStatus().darfWechselnZu(AntragStatus.AUSGEZAHLT)) {
+            throw new IllegalStateException("Antrag " + antragId + " im Status " + antrag.getStatus()
+                    + " kann nicht auf AUSGEZAHLT gesetzt werden");
+        }
+        antrag.wechsleStatus(AntragStatus.AUSGEZAHLT);
         antragRepository.flush();
     }
 }
