@@ -296,7 +296,7 @@ Integrationstests (`*IT`, Failsafe) aus.
 | **Spring-Kontext-Test** | `@SpringJUnitConfig` | `RegelRegistrierungTest`: findet Spring wirklich alle fünf Regeln? |
 | **Integrationstests** | `@SpringBootTest`, Testcontainers (PostgreSQL 16) | `AntragLebenszyklusIT`: anlegen → prüfen → bewilligen → Historie hat 2 Einträge; Rollback bei 422. `GleichzeitigeAenderungIT`: zweiter gleichzeitiger Statuswechsel scheitert, nichts wird überschrieben. `AntragRepositoryIT`: Flyway-Schema passt zu den Entities |
 
-| **Sicherheitstests** | `@WebMvcTest` mit echter Security-Kette, `@SpringBootTest` | `ZugriffsrechteIT`: **jede Rolle an jedem schreibenden Endpunkt** (verbotene Kombinationen liefern 403 und ändern nichts), 401 ohne Token, unbekannte Pfade und Methoden sind verboten, Sicherheits-Header. `JwtValidierungTest`: gefälschte Signatur, manipulierter Inhalt, falscher Aussteller, falsche Audience, abgelaufen und `alg=none` werden abgelehnt (mit echt signierten Test-Tokens). `JwtZuBenutzerKonverterTest`, `EntityTagTest`, `StatuswechselBerechtigungTest` |
+| **Sicherheitstests** | `@WebMvcTest` mit echter Security-Kette, `@SpringBootTest` | `ZugriffsrechteIT`: **jede Rolle an jedem schreibenden Endpunkt** (verbotene Kombinationen liefern 403 und ändern nichts), 401 ohne Token, unbekannte Pfade und Methoden sind verboten, Sicherheits-Header. `JwtValidierungTest`: gefälschte Signatur, manipulierter Inhalt, falscher Aussteller, falsche Audience, abgelaufen und `alg=none` werden abgelehnt (mit echt signierten Test-Tokens). `JwtZuBenutzerKonverterTest`, `EntityTagTest`, `StatuswechselBerechtigungTest`. `KeycloakAnmeldungIT`: startet einen **echten Keycloak 26.6** mit dem Realm aus `keycloak/`, holt echte Tokens aller Demo-Rollen und prüft Mandantentrennung, Rollen und eine gefälschte Signatur (dauert ca. 1 Minute) |
 
 Die erwarteten Werte im Tilgungsplan-Test stammen **nicht** aus dem getesteten Code. Der Rechenweg
 steht als Kommentar im Test, und die Werte wurden zusätzlich unabhängig nachgerechnet.
@@ -471,9 +471,6 @@ Stand nach Meilenstein M8 (Sicherheit) fehlen noch:
   ist nur für lokale Tests gedacht.
 - **Mandant = Keycloak-Gruppe:** Die Hausbank kommt aus einer Gruppe `hausbank-…` im Token. Ein Berater
   ohne oder mit mehreren Gruppen wird abgewiesen. Eine fachliche Verwaltung von Hausbanken gibt es nicht.
-- **Keycloak-Anbindung nur manuell geprüft:** Der Realm wurde einmal gegen einen echten Keycloak 26.6
-  gestartet und die Tokens der Demo-Benutzer wurden inspiziert. Ein automatischer Test dafür fehlt noch;
-  die Token-Prüfung selbst ist mit selbst signierten Tokens getestet.
 - **Docker-Image nur in der CI gebaut:** Lokal war der Image-Bau in der Entwicklungsumgebung nicht
   möglich (Docker Hub Rate Limit, Container ohne Zugang zu Maven Central). In GitHub Actions wird das
   Image gebaut, mit Trivy gescannt und auf Nicht-Root geprüft (grün). Das Basis-Image enthielt
