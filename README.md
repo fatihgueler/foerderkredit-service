@@ -27,7 +27,6 @@ Portfolio-Projekt von Fatih Güler (Umschulung Fachinformatiker Anwendungsentwic
 - [Fachliche Entscheidungen](#fachliche-entscheidungen)
 - [Die fiktiven Förderregeln](#die-fiktiven-förderregeln)
 - [Container, CI und Sicherheitsscans](#container-ci-und-sicherheitsscans)
-- [Entwicklung mit KI](#entwicklung-mit-ki)
 - [Bekannte Grenzen](#bekannte-grenzen)
 
 ---
@@ -707,32 +706,6 @@ docker build -t foerderkredit-service .
 
 **Entwicklungsumgebung:** `.devcontainer/` richtet in GitHub Codespaces JDK 21 und Docker ein,
 sodass auch ohne lokale Installation gebaut und getestet werden kann.
-
----
-
-## Entwicklung mit KI
-
-Dieses Projekt wurde mit Unterstützung von Claude Code (KI-Assistent von Anthropic) entwickelt.
-Die KI schreibt Code, Tests und Dokumentation nach meinen Vorgaben (siehe `CLAUDE.md`).
-Verantwortlich für Auswahl, Prüfung und Verständnis bin ich.
-
-Claude Code hat den Code geschrieben, ich habe die Arbeit gesteuert und entschieden, was in `main`
-kommt. Dafür gibt es feste Regeln (`CLAUDE.md`): Tests werden nie gelöscht oder abgeschwächt, Zahlen
-stammen nur aus echten Läufen, pro Meilenstein ein Pull Request, den ich selbst mergen muss.
-
-Was sich nachprüfen lässt: Jeder Pull Request nennt die echten Testzahlen, begründet jede Änderung an
-bestehenden Tests und listet offene Punkte. Die Tilgungsplan-Werte im Test sind von Hand nachgerechnet.
-Bei den Sicherheitstests wurde eine Regel absichtlich kaputt gemacht (`denyAll` zu `permitAll`), und die
-Tests wurden rot. Die CI prüft zusätzlich mit CodeQL, gitleaks und Trivy. Eine CodeQL-Meldung zur
-abgeschalteten CSRF-Prüfung musste ich bewusst bewerten (die API nutzt nur Bearer-Token, keine Cookies).
-
-Ich bin Fachinformatiker für Anwendungsentwicklung und lerne Java und Spring noch. Deshalb steht in
-`LERNNOTIZEN.md` zu jedem Meilenstein eine einfache Erklärung mit Vergleich zu C#/.NET oder TypeScript
-und fünf Interviewfragen. Fehler im Code sind trotzdem möglich.
-
-Regeln, die ich der KI mitgebe: Tests werden nie gelöscht oder abgeschwächt, um einen Build grün zu
-machen; Messwerte und Testzahlen stammen nur aus echten Läufen; pro Meilenstein ein Branch und ein
-Pull Request, den ich selbst prüfe und mergen.
 
 ---
 
